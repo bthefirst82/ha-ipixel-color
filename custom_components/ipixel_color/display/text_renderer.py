@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 from ..color import hex_to_rgb
 from ..const import CORNER_FONT, CORNER_FONT_SIZE, CORNER_GAP, PIXEL_FONT_BASE_SIZES
 from ..fonts import get_font_path
+from .icons import ICON_PREFIX, ICONS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,7 +64,16 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
     candidates: list[tuple[int, int, int, int]] = [(0, 0, width, height)]
 
     corner_text = (corner_text or "").strip()
-    if corner_text:
+    # "icon:<name>" draws a pixel-art icon (see icons.py) instead of text
+    corner_icon = None
+    if corner_text.startswith(ICON_PREFIX):
+        corner_icon = ICONS.get(corner_text[len(ICON_PREFIX):].strip())
+        if corner_icon is None:
+            _LOGGER.warning("Unknown icon '%s'", corner_text)
+            corner_text = ""
+    if corner_icon is not None:
+        corner_w, corner_h = len(corner_icon[0]), len(corner_icon)
+    elif corner_text:
         corner_font = get_fixed_font(CORNER_FONT_SIZE, CORNER_FONT)
         c_left, c_top, c_right, c_bottom = _ink_box(draw, corner_text, corner_font)
         corner_w = c_right - c_left
@@ -90,9 +100,19 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
                 region = candidate
         font_obj = get_fixed_font(best_size, font)
 
-    main_top = _draw_lines(draw, lines, font_obj, region, line_spacing, fill)
+    main_top, main_height = _draw_lines(draw, lines, font_obj, region, line_spacing, fill)
 
-    if corner_text:
+    if corner_icon is not None:
+        # Icons are centered vertically on the main text (or at the top above it)
+        if region is candidates[0]:
+            icon_y = min(max(0, main_top + (main_height - corner_h) // 2), max(0, height - corner_h))
+        else:
+            icon_y = 0
+        icon_x = width - corner_w
+        draw.point([(icon_x + x, icon_y + y)
+                    for y, row in enumerate(corner_icon)
+                    for x, pixel in enumerate(row) if pixel == "#"], fill=fill)
+    elif corner_text:
         # Next to the main text the corner text lines up with its top edge;
         # above the main text it sits at the very top.
         corner_y = max(0, main_top) if region is candidates[0] else 0
@@ -161,10 +181,10 @@ def _ink_box(draw: ImageDraw.ImageDraw, text: str, font_obj) -> tuple[int, int, 
     return (ink[0] - pad + left, ink[1] - pad + top, ink[2] - pad + left, ink[3] - pad + top)
 
 
-def _draw_lines(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, region: tuple[int, int, int, int], line_spacing: int, fill) -> int:
+def _draw_lines(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, region: tuple[int, int, int, int], line_spacing: int, fill) -> tuple[int, int]:
     """Draw lines centered (horizontally and vertically) inside region (x, y, w, h).
 
-    Returns the y coordinate of the top edge of the drawn text block.
+    Returns (top, height) of the drawn text block.
     """
     region_x, region_y, region_w, region_h = region
 
@@ -183,7 +203,7 @@ def _draw_lines(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, region: t
         x = region_x + (region_w - line_width) // 2 - left
         draw.text((x, current_y - top), line, font=font_obj, fill=fill)
         current_y += line_height + line_spacing
-    return block_top
+    return block_top, total_height
 
 
 def _calculate_content_bounds(img: Image.Image) -> tuple[int, int, int, int] | None:
