@@ -97,16 +97,22 @@ icons["solar"] = [  # solar panel on a stand
     "....##....",
     "..######.."]
 icons["printer-3d-nozzle"] = [  # hot end: filament, heater block, nozzle
-    "...###...",
-    "...###...",
-    "#########",
-    "#.#.#.#.#",
-    "#########",
-    "#########",
-    ".#######.",
-    "..#####..",
-    "...###...",
-    "....#...."]
+    ".###.",
+    ".###.",
+    "#####",
+    "#.#.#",
+    "#####",
+    "#####",
+    ".###.",
+    ".###.",
+    "..#..",
+    "..#.."]
+# Battery with fill level: battery-0 ... battery-100 in steps of 10
+for level in range(0, 101, 10):
+    filled = round(level / 100 * 7)
+    icons[f"battery-{level}"] = (["..###..", "#######"]
+                                 + ["#" + ("#####" if 6 - r < filled else ".....") + "#" for r in range(7)]
+                                 + ["#######"])
 json.dump(icons, open(sys.argv[1], "w"), indent=1)
 for k, v in icons.items():
     print(k, f"{len(v[0])}x{len(v)}")
