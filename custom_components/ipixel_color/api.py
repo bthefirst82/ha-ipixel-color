@@ -365,6 +365,10 @@ class iPIXELAPI:
         """Return True if connected to device."""
         return self._bluetooth.is_connected
     
+    def assume_power_state(self, on: bool) -> None:
+        """Set the cached power state without sending a command (e.g. restored state)."""
+        self._power_state = on
+
     @property
     def power_state(self) -> bool:
         """Return current power state."""

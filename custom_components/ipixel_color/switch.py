@@ -39,7 +39,7 @@ async def async_setup_entry(
     ])
 
 
-class iPIXELSwitch(SwitchEntity):
+class iPIXELSwitch(SwitchEntity, RestoreEntity):
     """Representation of an iPIXEL Color switch."""
 
     def __init__(
@@ -67,6 +67,20 @@ class iPIXELSwitch(SwitchEntity):
             model="LED Matrix Display",
             sw_version="1.0",
         )
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the last power state.
+
+        The display cannot report whether it is on, and it keeps its state
+        while Home Assistant restarts. Without this the switch always came
+        back as off after a restart or reload.
+        """
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if last_state is not None and last_state.state in ("on", "off"):
+            self._is_on = last_state.state == "on"
+            self._api.assume_power_state(self._is_on)
+            _LOGGER.debug("Restored power state: %s", self._is_on)
 
     @property
     def is_on(self) -> bool:
