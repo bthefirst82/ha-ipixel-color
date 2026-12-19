@@ -96,6 +96,17 @@ icons["solar"] = [  # solar panel on a stand
     "....##....",
     "....##....",
     "..######.."]
+icons["printer-3d-nozzle"] = [  # hot end: filament, heater block, nozzle
+    "...###...",
+    "...###...",
+    "#########",
+    "#.#.#.#.#",
+    "#########",
+    "#########",
+    ".#######.",
+    "..#####..",
+    "...###...",
+    "....#...."]
 json.dump(icons, open(sys.argv[1], "w"), indent=1)
 for k, v in icons.items():
     print(k, f"{len(v[0])}x{len(v)}")

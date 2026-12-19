@@ -1,4 +1,4 @@
-"""Add pixel symbols to the 3x5 bitmap TTF: arrows U+2191 up, U+2193 down, pause U+23F8."""
+"""Add pixel symbols to the 3x5 bitmap TTF: arrows U+2191 up, U+2193 down, pause U+23F8, thin space U+2009."""
 import sys
 from fontTools.ttLib import TTFont
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -62,5 +62,12 @@ if "uni23F8" not in order: order.append("uni23F8")
 glyf["uni23F8"] = g; hmtx["uni23F8"] = (u(5), g.xMin)
 for t in f["cmap"].tables:
     if t.isUnicode(): t.cmap[0x23F8] = "uni23F8"
+# Thin space (U+2009): empty glyph, 1 px advance
+pen = TTGlyphPen(None)
+g = pen.glyph()
+if "uni2009" not in order: order.append("uni2009")
+glyf["uni2009"] = g; hmtx["uni2009"] = (u(1), 0)
+for t in f["cmap"].tables:
+    if t.isUnicode(): t.cmap[0x2009] = "uni2009"
 f.setGlyphOrder(order); f["maxp"].numGlyphs = len(order)
 f.save(path); print("saved")

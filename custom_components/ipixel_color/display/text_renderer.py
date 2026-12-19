@@ -34,7 +34,8 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
         corner_text: Optional small text drawn in the top-right corner with the
             3x5 pixel font. The main text is then laid out in the remaining
             space: left of the corner text or below it, whichever allows the
-            larger font.
+            larger font. "icon:<name>" instead draws a pixel-art icon
+            (display/icons.py) on the left, with the main text to its right.
 
     Returns:
         PNG image data as bytes
@@ -64,7 +65,8 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
     candidates: list[tuple[int, int, int, int]] = [(0, 0, width, height)]
 
     corner_text = (corner_text or "").strip()
-    # "icon:<name>" draws a pixel-art icon (see icons.py) instead of text
+    # "icon:<name>" draws a pixel-art icon (see icons.py) on the left instead
+    # of text in the top-right corner
     corner_icon = None
     if corner_text.startswith(ICON_PREFIX):
         corner_icon = ICONS.get(corner_text[len(ICON_PREFIX):].strip())
@@ -79,13 +81,19 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
         corner_w = c_right - c_left
         corner_h = c_bottom - c_top
 
-    if corner_icon is not None or corner_text:
-        gap = CORNER_ICON_GAP if corner_icon is not None else CORNER_GAP
+    if corner_icon is not None:
+        candidates = [
+            # Icons sit on the left: main text to the right of it, full height
+            (corner_w + CORNER_ICON_GAP, 0, max(1, width - corner_w - CORNER_ICON_GAP), height),
+            # Below the icon, full width
+            (0, corner_h + CORNER_ICON_GAP, width, max(1, height - corner_h - CORNER_ICON_GAP)),
+        ]
+    elif corner_text:
         candidates = [
             # Left of the corner text, full height
-            (0, 0, max(1, width - corner_w - gap), height),
+            (0, 0, max(1, width - corner_w - CORNER_GAP), height),
             # Below the corner text, full width
-            (0, corner_h + gap, width, max(1, height - corner_h - gap)),
+            (0, corner_h + CORNER_GAP, width, max(1, height - corner_h - CORNER_GAP)),
         ]
 
     # Get font - either fixed size or auto-optimized (largest fitting region wins)
@@ -110,7 +118,7 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
             icon_y = min(max(0, main_top + (main_height - corner_h) // 2), max(0, height - corner_h))
         else:
             icon_y = 0
-        icon_x = width - corner_w
+        icon_x = 0
         draw.point([(icon_x + x, icon_y + y)
                     for y, row in enumerate(corner_icon)
                     for x, pixel in enumerate(row) if pixel == "#"], fill=fill)
