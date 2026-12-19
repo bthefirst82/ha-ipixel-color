@@ -32,6 +32,7 @@ async def async_setup_entry(
     
     async_add_entities([
         iPIXELTextDisplay(hass, api, entry, address, name),
+        iPIXELCornerText(hass, api, entry, address, name),
     ])
 
 
@@ -157,4 +158,64 @@ class iPIXELTextDisplay(TextEntity, RestoreEntity):
             _LOGGER.error("Error updating entity state: %s", err)
             self._available = False
 
+class iPIXELCornerText(TextEntity, RestoreEntity):
+    """Small text shown in the top-right corner in textimage mode.
 
+    Rendered with the 3x5 pixel font next to the main display text. Leave
+    empty to use the full display for the main text. Templates are supported.
+    """
+
+    _attr_mode = TextMode.TEXT
+    _attr_native_min = 0
+    _attr_native_max = 32
+    _attr_icon = "mdi:format-text-variant"
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        api: iPIXELAPI,
+        entry: ConfigEntry,
+        address: str,
+        name: str
+    ) -> None:
+        """Initialize the corner text."""
+        self.hass = hass
+        self._api = api
+        self._entry = entry
+        self._address = address
+        self._name = name
+        self._attr_name = "Corner Text"
+        self._attr_unique_id = f"{address}_text_corner"
+        self._current_text = ""
+
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, address)},
+            name=name,
+            manufacturer="iPIXEL",
+            model="LED Matrix Display",
+            sw_version="1.0",
+        )
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the last corner text."""
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if last_state is not None and last_state.state not in (None, "unknown", "unavailable"):
+            self._current_text = last_state.state
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the current corner text."""
+        return self._current_text
+
+    async def async_set_value(self, value: str) -> None:
+        """Store the corner text and refresh the display if auto-update is on."""
+        self._current_text = value
+        self.async_write_ha_state()
+        try:
+            entity_id = get_entity_id_by_unique_id(self.hass, self._address, "auto_update", "switch")
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if state and state.state == "on":
+                await update_ipixel_display(self.hass, self._name, self._api)
+        except Exception as err:
+            _LOGGER.error("Error updating display after corner text change: %s", err)

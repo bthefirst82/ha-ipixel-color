@@ -180,12 +180,19 @@ async def _update_textimage_mode(hass: HomeAssistant, device_name: str, api, tex
         template_resolved = await resolve_template_variables(hass, text)
         processed_text = template_resolved.replace('\\n', '\n').replace('\\t', '\t')
 
+        # Optional small text in the top-right corner
+        corner_text = None
+        corner_entity_id = get_entity_id_by_unique_id(hass, api._address, "text_corner", "text")
+        corner_state = hass.states.get(corner_entity_id) if corner_entity_id else None
+        if corner_state and corner_state.state not in ("unknown", "unavailable", ""):
+            corner_text = await resolve_template_variables(hass, corner_state.state)
+
         # Send text to display with current settings
-        success = await api.display_text(processed_text, antialias, font_size, font_name, line_spacing, text_color, bg_color)
+        success = await api.display_text(processed_text, antialias, font_size, font_name, line_spacing, text_color, bg_color, corner_text)
         
         if success:
-            _LOGGER.info("Display update successful: %s (font: %s, size: %s, antialias: %s, spacing: %spx, text: #%s, bg: #%s)",
-                       processed_text, font_name or "OpenSans-Light.ttf",
+            _LOGGER.info("Display update successful: %s (corner: %s, font: %s, size: %s, antialias: %s, spacing: %spx, text: #%s, bg: #%s)",
+                       processed_text, corner_text or "-", font_name or "OpenSans-Light.ttf",
                        f"{font_size:.1f}px" if font_size else "Auto", antialias, line_spacing, text_color, bg_color)
         else:
             _LOGGER.error("Display update failed")

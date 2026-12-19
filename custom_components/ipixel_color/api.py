@@ -209,7 +209,7 @@ class iPIXELAPI:
             }
             return self._device_info
     
-    async def display_text(self, text: str, antialias: bool = True, font_size: float | None = None, font: str | None = None, line_spacing: int = 0, text_color: str = "ffffff", bg_color: str = "000000") -> bool:
+    async def display_text(self, text: str, antialias: bool = True, font_size: float | None = None, font: str | None = None, line_spacing: int = 0, text_color: str = "ffffff", bg_color: str = "000000", corner_text: str | None = None) -> bool:
         """Display text as image using PIL and pypixelcolor with color gradient mapping.
 
         Args:
@@ -220,6 +220,7 @@ class iPIXELAPI:
             line_spacing: Additional spacing between lines in pixels
             text_color: Foreground/text color in hex format (e.g., 'ffffff')
             bg_color: Background color in hex format (e.g., '000000')
+            corner_text: Optional small text for the top-right corner
         """
         try:
             # Get device dimensions
@@ -228,7 +229,7 @@ class iPIXELAPI:
             height = device_info["height"]
 
             # Render text to PNG with color gradient
-            png_data = render_text_to_png(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color)
+            png_data = render_text_to_png(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text)
 
             # Generate image commands using pypixelcolor
             commands = make_image_command(

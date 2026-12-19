@@ -3,13 +3,11 @@ from __future__ import annotations
 
 import io
 import logging
-import os
-from pathlib import Path
-from typing import Any, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
 from ..color import hex_to_rgb
+from ..const import CORNER_FONT, CORNER_FONT_SIZE, CORNER_GAP, PIXEL_FONT_BASE_SIZES
 from ..fonts import get_font_path
 
 _LOGGER = logging.getLogger(__name__)
@@ -19,7 +17,7 @@ MIN_FONT_SIZE = 4
 MARGIN_THRESHOLD = 64  # Pixel brightness threshold for margin detection
 
 
-def render_text_to_png(text: str, width: int, height: int, antialias: bool = True, font_size: float | None = None, font: str | None = None, line_spacing: int = 0, text_color: str = "ffffff", bg_color: str = "000000") -> bytes:
+def render_text_to_png(text: str, width: int, height: int, antialias: bool = True, font_size: float | None = None, font: str | None = None, line_spacing: int = 0, text_color: str = "ffffff", bg_color: str = "000000", corner_text: str | None = None) -> bytes:
     """Render text to PNG image data with color gradient mapping.
 
     Args:
@@ -32,6 +30,10 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
         line_spacing: Additional spacing between lines in pixels (default: 0)
         text_color: Foreground/text color in hex format (e.g., 'ffffff') (default: white)
         bg_color: Background color in hex format (e.g., '000000') (default: black)
+        corner_text: Optional small text drawn in the top-right corner with the
+            3x5 pixel font. The main text is then laid out in the remaining
+            space: left of the corner text or below it, whichever allows the
+            larger font.
 
     Returns:
         PNG image data as bytes
@@ -43,81 +45,54 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
         - Intermediate values → interpolated colors
     """
     # Create image with device dimensions
-    # Use 'L' mode (grayscale) for non-antialiased to get sharper pixels
+    # Use '1' mode (1-bit) for non-antialiased to get sharper pixels
     image_mode = "RGB" if antialias else "1"
-    gray_mode = "L" if antialias else "1"
-    init_zero = (0,0,0) if antialias else 0
-    gray_zero = 0
+    init_zero = (0, 0, 0) if antialias else 0
+    fill = (255, 255, 255) if antialias else 1
 
     if font_size == 0:
         font_size = None
 
-    if not antialias:
-        img = Image.new(image_mode, (width, height), init_zero)  # 1-bit pixels, black background
-    else:
-        img = Image.new(image_mode, (width, height), init_zero)
+    img = Image.new(image_mode, (width, height), init_zero)
     draw = ImageDraw.Draw(img)
-    
+
     # Process multiline text
-    lines = text.split('\n') if '\n' in text else [text]
-    
-    # Get font - either fixed size or auto-optimized
+    lines = text.split('\n')
+
+    # Regions (x, y, w, h) where the main text may be placed
+    candidates: list[tuple[int, int, int, int]] = [(0, 0, width, height)]
+
+    corner_text = (corner_text or "").strip()
+    if corner_text:
+        corner_font = get_fixed_font(CORNER_FONT_SIZE, CORNER_FONT)
+        c_left, c_top, c_right, c_bottom = draw.textbbox((0, 0), corner_text, font=corner_font)
+        corner_w = c_right - c_left
+        corner_h = c_bottom - c_top
+        draw.text((width - corner_w - c_left, -c_top), corner_text, font=corner_font, fill=fill)
+
+        candidates = [
+            # Left of the corner text, full height
+            (0, 0, max(1, width - corner_w - CORNER_GAP), height),
+            # Below the corner text, full width
+            (0, corner_h + CORNER_GAP, width, max(1, height - corner_h - CORNER_GAP)),
+        ]
+
+    # Get font - either fixed size or auto-optimized (largest fitting region wins)
     if font_size is not None:
+        region = candidates[0]
         font_obj = get_fixed_font(font_size, font)
     else:
-        font_obj = get_optimal_font(draw, lines, width, height, font, line_spacing)
-    
-    # Create temporary image to measure actual content bounds
-    temp_img = Image.new(gray_mode, (width*2, height*2), gray_zero)  # Grayscale for easier analysis
-    temp_draw = ImageDraw.Draw(temp_img)
-    
-    # Draw all text to measure actual content area and calculate per-line bounds
-    temp_y = 0
-    line_data = []
-    for line in lines:
-        bbox = temp_draw.textbbox((0, 0), line, font=font_obj)
-        line_width = bbox[2] - bbox[0]
-        line_height = bbox[3] - bbox[1]
-        
-        # Draw line on temporary image
-        temp_draw.text((0, temp_y), line, font=font_obj, fill=255)
+        best_size = 0.0
+        region = candidates[0]
+        for candidate in candidates:
+            size = get_optimal_font_size(draw, lines, candidate[2], candidate[3], font, line_spacing)
+            if size > best_size:
+                best_size = size
+                region = candidate
+        font_obj = get_fixed_font(best_size, font)
 
-        l_left, l_top, l_right, l_bottom = (bbox[0], bbox[1], bbox[2], bbox[3])
-        line_data.append({
-            'text': line,
-            'y_pos': temp_y,
-            'content_left': l_left,
-            'content_top': l_top,
-            'content_right': l_right,
-            'content_bottom': l_bottom,
-            'content_width': line_width,
-            'content_height': line_height
-        })
-        temp_y += line_height + line_spacing  # Add line spacing between lines
+    _draw_lines(draw, lines, font_obj, region, line_spacing, fill)
 
-    total_height = sum(data['content_height'] for data in line_data)
-    if len(lines) > 1:
-        total_height += line_spacing * (len(lines) - 1)
-    y_offset = (height - total_height) // 2
-
-    print(line_data)
-    # Draw each line with corrected positioning
-    current_y = y_offset
-    for i, (line, data) in enumerate(zip(lines, line_data)):
-        # Calculate horizontal position for this specific line using pre-calculated bounds
-        x = (width - data['content_width']) // 2 - data['content_left']
-        adjusted_y = current_y - data["content_top"]
-
-        
-        # Draw the line with appropriate fill color
-        if not antialias:
-            draw.text((x, adjusted_y), line, font=font_obj, fill=1)  # 1 for white in 1-bit mode
-        else:
-            draw.text((x, adjusted_y), line, font=font_obj, fill=(255, 255, 255))
-        
-        # Move to next line position
-        current_y += data['content_height'] + line_spacing  # Add line spacing between lines
-    
     # Parse hex colors to RGB tuples using utility function
     try:
         bg_r, bg_g, bg_b = hex_to_rgb(bg_color)
@@ -160,6 +135,26 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
     png_buffer = io.BytesIO()
     rgb_img.save(png_buffer, format='PNG')
     return png_buffer.getvalue()
+
+
+def _draw_lines(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, region: tuple[int, int, int, int], line_spacing: int, fill) -> None:
+    """Draw lines centered (horizontally and vertically) inside region (x, y, w, h)."""
+    region_x, region_y, region_w, region_h = region
+
+    line_data = []
+    for line in lines:
+        left, top, right, bottom = draw.textbbox((0, 0), line, font=font_obj)
+        line_data.append((line, left, top, right - left, bottom - top))
+
+    total_height = sum(data[4] for data in line_data)
+    if len(lines) > 1:
+        total_height += line_spacing * (len(lines) - 1)
+
+    current_y = region_y + (region_h - total_height) // 2
+    for line, left, top, line_width, line_height in line_data:
+        x = region_x + (region_w - line_width) // 2 - left
+        draw.text((x, current_y - top), line, font=font_obj, fill=fill)
+        current_y += line_height + line_spacing
 
 
 def _calculate_content_bounds(img: Image.Image) -> tuple[int, int, int, int] | None:
@@ -253,9 +248,18 @@ def get_fixed_font(size: float, font_name: str | None = None) -> ImageFont.FreeT
         return ImageFont.load_default()
 
 
-def get_optimal_font(draw: ImageDraw.Draw, lines: list[str], 
+def get_optimal_font(draw: ImageDraw.Draw, lines: list[str],
                      max_width: int, max_height: int, font_name: str | None = None, line_spacing: int = 0) -> ImageFont.FreeTypeFont:
+    """Find the largest font that fits all text within dimensions."""
+    return get_fixed_font(get_optimal_font_size(draw, lines, max_width, max_height, font_name, line_spacing), font_name)
+
+
+def get_optimal_font_size(draw: ImageDraw.Draw, lines: list[str],
+                          max_width: int, max_height: int, font_name: str | None = None, line_spacing: int = 0) -> float:
     """Find the largest font size that fits all text within dimensions.
+
+    For the bundled bitmap fonts the size is snapped down to a multiple of the
+    font's native size, so every glyph pixel maps onto whole LED pixels.
     
     Args:
         draw: ImageDraw object for text measurement
@@ -367,11 +371,14 @@ def get_optimal_font(draw: ImageDraw.Draw, lines: list[str],
             
             size += step
     
-    # Return best font found
+    # Return best size found
     if best_font:
+        base = PIXEL_FONT_BASE_SIZES.get(font_name or "")
+        if base and best_size >= base:
+            best_size = float(int(best_size // base) * base)
         _LOGGER.debug("Using optimal font size: %.1f", best_size)
-        return best_font
-    
+        return best_size
+
     # Fallback to minimum font size
     _LOGGER.warning("Using fallback font - text may not fit optimally")
-    return get_fixed_font(1.0, font_name)
+    return 1.0
