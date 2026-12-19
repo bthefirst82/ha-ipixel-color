@@ -68,7 +68,6 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
         c_left, c_top, c_right, c_bottom = draw.textbbox((0, 0), corner_text, font=corner_font)
         corner_w = c_right - c_left
         corner_h = c_bottom - c_top
-        draw.text((width - corner_w - c_left, -c_top), corner_text, font=corner_font, fill=fill)
 
         candidates = [
             # Left of the corner text, full height
@@ -91,7 +90,13 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
                 region = candidate
         font_obj = get_fixed_font(best_size, font)
 
-    _draw_lines(draw, lines, font_obj, region, line_spacing, fill)
+    main_top = _draw_lines(draw, lines, font_obj, region, line_spacing, fill)
+
+    if corner_text:
+        # Next to the main text the corner text lines up with its top edge;
+        # above the main text it sits at the very top.
+        corner_y = max(0, main_top) if region is candidates[0] else 0
+        draw.text((width - corner_w - c_left, corner_y - c_top), corner_text, font=corner_font, fill=fill)
 
     # Parse hex colors to RGB tuples using utility function
     try:
@@ -137,8 +142,11 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
     return png_buffer.getvalue()
 
 
-def _draw_lines(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, region: tuple[int, int, int, int], line_spacing: int, fill) -> None:
-    """Draw lines centered (horizontally and vertically) inside region (x, y, w, h)."""
+def _draw_lines(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, region: tuple[int, int, int, int], line_spacing: int, fill) -> int:
+    """Draw lines centered (horizontally and vertically) inside region (x, y, w, h).
+
+    Returns the y coordinate of the top edge of the drawn text block.
+    """
     region_x, region_y, region_w, region_h = region
 
     line_data = []
@@ -150,11 +158,13 @@ def _draw_lines(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, region: t
     if len(lines) > 1:
         total_height += line_spacing * (len(lines) - 1)
 
-    current_y = region_y + (region_h - total_height) // 2
+    block_top = region_y + (region_h - total_height) // 2
+    current_y = block_top
     for line, left, top, line_width, line_height in line_data:
         x = region_x + (region_w - line_width) // 2 - left
         draw.text((x, current_y - top), line, font=font_obj, fill=fill)
         current_y += line_height + line_spacing
+    return block_top
 
 
 def _calculate_content_bounds(img: Image.Image) -> tuple[int, int, int, int] | None:
@@ -248,6 +258,18 @@ def get_fixed_font(size: float, font_name: str | None = None) -> ImageFont.FreeT
         return ImageFont.load_default()
 
 
+def _text_fits(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, max_width: int, max_height: int, line_spacing: int) -> bool:
+    """Return True if all lines fit within max_width x max_height."""
+    total_height = 0
+    for line in lines:
+        left, top, right, bottom = draw.textbbox((0, 0), line, font=font_obj)
+        if right - left > max_width:
+            return False
+        total_height += bottom - top
+    total_height += line_spacing * max(0, len(lines) - 1)
+    return total_height <= max_height
+
+
 def get_optimal_font(draw: ImageDraw.Draw, lines: list[str],
                      max_width: int, max_height: int, font_name: str | None = None, line_spacing: int = 0) -> ImageFont.FreeTypeFont:
     """Find the largest font that fits all text within dimensions."""
@@ -258,8 +280,8 @@ def get_optimal_font_size(draw: ImageDraw.Draw, lines: list[str],
                           max_width: int, max_height: int, font_name: str | None = None, line_spacing: int = 0) -> float:
     """Find the largest font size that fits all text within dimensions.
 
-    For the bundled bitmap fonts the size is snapped down to a multiple of the
-    font's native size, so every glyph pixel maps onto whole LED pixels.
+    For the bundled bitmap fonts only whole multiples of the font's native
+    size are considered, so every glyph pixel maps onto whole LED pixels.
     
     Args:
         draw: ImageDraw object for text measurement
@@ -272,6 +294,15 @@ def get_optimal_font_size(draw: ImageDraw.Draw, lines: list[str],
     Returns:
         Optimal font for the text
     """
+    # Bitmap fonts: only whole multiples of the native size render crisply,
+    # so test those directly (largest first).
+    base = PIXEL_FONT_BASE_SIZES.get(font_name or "")
+    if base:
+        for size in range(int(max(max_height, base) // base) * base, 0, -base):
+            if _text_fits(draw, lines, get_fixed_font(size, font_name), max_width, max_height, line_spacing):
+                _LOGGER.debug("Using pixel font size: %d", size)
+                return float(size)
+
     # Compute theoretical optimal size based on text proportions
     # Start with a baseline font to measure proportions
     baseline_size = 100.0
@@ -373,9 +404,6 @@ def get_optimal_font_size(draw: ImageDraw.Draw, lines: list[str],
     
     # Return best size found
     if best_font:
-        base = PIXEL_FONT_BASE_SIZES.get(font_name or "")
-        if base and best_size >= base:
-            best_size = float(int(best_size // base) * base)
         _LOGGER.debug("Using optimal font size: %.1f", best_size)
         return best_size
 
