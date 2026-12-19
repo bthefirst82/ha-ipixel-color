@@ -65,7 +65,7 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
     corner_text = (corner_text or "").strip()
     if corner_text:
         corner_font = get_fixed_font(CORNER_FONT_SIZE, CORNER_FONT)
-        c_left, c_top, c_right, c_bottom = draw.textbbox((0, 0), corner_text, font=corner_font)
+        c_left, c_top, c_right, c_bottom = _ink_box(draw, corner_text, corner_font)
         corner_w = c_right - c_left
         corner_h = c_bottom - c_top
 
@@ -142,6 +142,25 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
     return png_buffer.getvalue()
 
 
+def _ink_box(draw: ImageDraw.ImageDraw, text: str, font_obj) -> tuple[int, int, int, int]:
+    """Bounding box of the pixels actually drawn for text at (0, 0).
+
+    textbbox() includes the advance after the last glyph, which for the
+    bitmap fonts adds 1-2 px of empty space on the right and keeps text
+    from fitting next to the corner text.
+    """
+    left, top, right, bottom = draw.textbbox((0, 0), text, font=font_obj)
+    if right <= left or bottom <= top:
+        return left, top, left, top
+    pad = 2
+    tmp = Image.new("L", (right - left + 2 * pad, bottom - top + 2 * pad), 0)
+    ImageDraw.Draw(tmp).text((pad - left, pad - top), text, font=font_obj, fill=255)
+    ink = tmp.getbbox()
+    if not ink:
+        return left, top, left, top
+    return (ink[0] - pad + left, ink[1] - pad + top, ink[2] - pad + left, ink[3] - pad + top)
+
+
 def _draw_lines(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, region: tuple[int, int, int, int], line_spacing: int, fill) -> int:
     """Draw lines centered (horizontally and vertically) inside region (x, y, w, h).
 
@@ -151,7 +170,7 @@ def _draw_lines(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, region: t
 
     line_data = []
     for line in lines:
-        left, top, right, bottom = draw.textbbox((0, 0), line, font=font_obj)
+        left, top, right, bottom = _ink_box(draw, line, font_obj)
         line_data.append((line, left, top, right - left, bottom - top))
 
     total_height = sum(data[4] for data in line_data)
@@ -262,7 +281,7 @@ def _text_fits(draw: ImageDraw.ImageDraw, lines: list[str], font_obj, max_width:
     """Return True if all lines fit within max_width x max_height."""
     total_height = 0
     for line in lines:
-        left, top, right, bottom = draw.textbbox((0, 0), line, font=font_obj)
+        left, top, right, bottom = _ink_box(draw, line, font_obj)
         if right - left > max_width:
             return False
         total_height += bottom - top

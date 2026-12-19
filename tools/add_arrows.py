@@ -8,7 +8,9 @@ P = 2048 / 6  # one pixel in font units (font rounds down: 341, 682, 1024, ...)
 def u(v): return int(v * P)
 UP = ["..#..", ".###.", "#####", "..#..", "..#.."]  # top row first
 DOWN = list(reversed(UP))
-PAUSE = ["##.##"] * 5
+# Pause: drawn on a half-pixel grid so that at size 12 (2 LEDs per font
+# pixel) it becomes two 3-LED bars with a 2-LED gap. Units are half pixels.
+PAUSE_HALF = [(0, 3), (5, 8)]  # (x_start, x_end) of each bar, in half pixels
 
 def outlines(rows):
     """Trace each 4-connected pixel shape as one closed loop (unit steps).
@@ -37,7 +39,7 @@ def outlines(rows):
     return loops
 
 glyf = f["glyf"]; hmtx = f["hmtx"]; order = f.getGlyphOrder()
-for name, cp, rows in (("uni2191", 0x2191, UP), ("uni2193", 0x2193, DOWN), ("uni23F8", 0x23F8, PAUSE)):
+for name, cp, rows in (("uni2191", 0x2191, UP), ("uni2193", 0x2193, DOWN)):
     pen = TTGlyphPen(None)
     for loop in outlines(rows):
         pen.moveTo((u(loop[0][0]), u(loop[0][1])))
@@ -48,5 +50,17 @@ for name, cp, rows in (("uni2191", 0x2191, UP), ("uni2193", 0x2193, DOWN), ("uni
     glyf[name] = g; hmtx[name] = (u(6), g.xMin)
     for t in f["cmap"].tables:
         if t.isUnicode(): t.cmap[cp] = name
+# Pause glyph (U+23F8), one rectangle per bar, full 5 px height
+pen = TTGlyphPen(None)
+for x0, x1 in PAUSE_HALF:
+    pts = [(x0 / 2, 0), (x1 / 2, 0), (x1 / 2, 5), (x0 / 2, 5)]
+    pen.moveTo((u(pts[0][0]), u(pts[0][1])))
+    for x, y in pts[1:]: pen.lineTo((u(x), u(y)))
+    pen.closePath()
+g = pen.glyph(); g.recalcBounds(glyf)
+if "uni23F8" not in order: order.append("uni23F8")
+glyf["uni23F8"] = g; hmtx["uni23F8"] = (u(5), g.xMin)
+for t in f["cmap"].tables:
+    if t.isUnicode(): t.cmap[0x23F8] = "uni23F8"
 f.setGlyphOrder(order); f["maxp"].numGlyphs = len(order)
 f.save(path); print("saved")
