@@ -97,13 +97,15 @@ class BluetoothClient:
 
     async def disconnect(self) -> None:
         """Disconnect from the device."""
-        if self._client and self._connected:
+        # Also clean up a client whose link already dropped (_connected False)
+        if self._client:
             try:
-                await self._client.stop_notify(NOTIFY_UUID)
+                if self._client.is_connected:
+                    await self._client.stop_notify(NOTIFY_UUID)
                 await self._client.disconnect()
                 _LOGGER.debug("Disconnected from iPIXEL device")
-            except BleakError as err:
-                _LOGGER.error("Error during disconnect: %s", err)
+            except Exception as err:  # noqa: BLE001 - backend errors vary (BlueZ/D-Bus, ESPHome proxy)
+                _LOGGER.debug("Error during disconnect: %s", err)
             finally:
                 self._connected = False
                 self._client = None  # Don't reuse client - create fresh for next connection

@@ -7,7 +7,7 @@ import logging
 from PIL import Image, ImageDraw, ImageFont
 
 from ..color import hex_to_rgb
-from ..const import CORNER_FONT, CORNER_FONT_SIZE, CORNER_GAP, PIXEL_FONT_BASE_SIZES
+from ..const import CORNER_FONT, CORNER_FONT_SIZE, CORNER_GAP, CORNER_ICON_GAP, PIXEL_FONT_BASE_SIZES
 from ..fonts import get_font_path
 from .icons import ICON_PREFIX, ICONS
 
@@ -79,11 +79,13 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
         corner_w = c_right - c_left
         corner_h = c_bottom - c_top
 
+    if corner_icon is not None or corner_text:
+        gap = CORNER_ICON_GAP if corner_icon is not None else CORNER_GAP
         candidates = [
             # Left of the corner text, full height
-            (0, 0, max(1, width - corner_w - CORNER_GAP), height),
+            (0, 0, max(1, width - corner_w - gap), height),
             # Below the corner text, full width
-            (0, corner_h + CORNER_GAP, width, max(1, height - corner_h - CORNER_GAP)),
+            (0, corner_h + gap, width, max(1, height - corner_h - gap)),
         ]
 
     # Get font - either fixed size or auto-optimized (largest fitting region wins)

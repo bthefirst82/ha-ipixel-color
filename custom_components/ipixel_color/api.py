@@ -46,6 +46,29 @@ class iPIXELAPI:
     async def disconnect(self) -> None:
         """Disconnect from the device."""
         await self._bluetooth.disconnect()
+
+    async def _reconnect(self) -> bool:
+        """Drop the current connection and connect again."""
+        await self._bluetooth.disconnect()
+        try:
+            return await self.connect()
+        except iPIXELConnectionError as err:
+            _LOGGER.error("Reconnect failed: %s", err)
+            return False
+
+    async def _send_frames(self, commands: list[bytes]) -> bool:
+        """Send image command frames; False as soon as one fails."""
+        for i, command in enumerate(commands):
+            _LOGGER.debug("Sending pypixelcolor image frame %d/%d: %d bytes", i + 1, len(commands), len(command))
+            try:
+                success = await self._bluetooth.send_command(command)
+            except iPIXELConnectionError as err:
+                _LOGGER.warning("Image frame %d/%d not sent: %s", i + 1, len(commands), err)
+                return False
+            if not success:
+                _LOGGER.warning("Failed to send image frame %d/%d", i + 1, len(commands))
+                return False
+        return True
     
     async def set_power(self, on: bool) -> bool:
         """Set device power state."""
@@ -239,17 +262,13 @@ class iPIXELAPI:
                 device_info_dict=device_info
             )
 
-            # Send all command frames
-            for i, command in enumerate(commands):
-                _LOGGER.debug(
-                    "Sending pypixelcolor image frame %d/%d: %d bytes",
-                    i + 1,
-                    len(commands),
-                    len(command)
-                )
-                success = await self._bluetooth.send_command(command)
-                if not success:
-                    _LOGGER.error("Failed to send image frame %d/%d", i + 1, len(commands))
+            # Send all command frames; on failure reconnect once and resend.
+            # After a restart the link sometimes ends up on an adapter that
+            # keeps dropping it; a fresh connection picks the best one again.
+            if not await self._send_frames(commands):
+                _LOGGER.warning("Sending image failed - reconnecting and retrying once")
+                if not await self._reconnect() or not await self._send_frames(commands):
+                    _LOGGER.error("Display update failed after reconnect")
                     return False
 
             _LOGGER.info(

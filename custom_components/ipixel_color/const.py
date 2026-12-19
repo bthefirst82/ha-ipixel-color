@@ -39,6 +39,7 @@ DEFAULT_MODE = MODE_TEXT_IMAGE
 CORNER_FONT = "3x5-de.ttf"
 CORNER_FONT_SIZE = 6  # native pixel size of 3x5-de.ttf (5 px high, sharp)
 CORNER_GAP = 1  # free pixels between corner text and main text
+CORNER_ICON_GAP = 2  # free pixels between a corner icon and main text
 
 # Native (pixel-sharp) sizes of the bundled bitmap fonts. Auto-sizing snaps
 # down to a multiple of these so the pixels stay crisp on the LED matrix.
