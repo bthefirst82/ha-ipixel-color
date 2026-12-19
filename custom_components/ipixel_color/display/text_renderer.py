@@ -298,7 +298,8 @@ def get_optimal_font_size(draw: ImageDraw.Draw, lines: list[str],
     # so test those directly (largest first).
     base = PIXEL_FONT_BASE_SIZES.get(font_name or "")
     if base:
-        for size in range(int(max(max_height, base) // base) * base, 0, -base):
+        # A font's pixel size is larger than its glyph height, so start well above max_height.
+        for size in range(int((2 * max_height) // base + 1) * base, 0, -base):
             if _text_fits(draw, lines, get_fixed_font(size, font_name), max_width, max_height, line_spacing):
                 _LOGGER.debug("Using pixel font size: %d", size)
                 return float(size)

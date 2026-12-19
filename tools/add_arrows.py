@@ -1,4 +1,4 @@
-"""Add pixel arrows (U+2191 up, U+2193 down) to the 3x5 bitmap TTF."""
+"""Add pixel symbols to the 3x5 bitmap TTF: arrows U+2191 up, U+2193 down, pause U+23F8."""
 import sys
 from fontTools.ttLib import TTFont
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -8,9 +8,14 @@ P = 2048 / 6  # one pixel in font units (font rounds down: 341, 682, 1024, ...)
 def u(v): return int(v * P)
 UP = ["..#..", ".###.", "#####", "..#..", "..#.."]  # top row first
 DOWN = list(reversed(UP))
+PAUSE = ["##.##"] * 5
 
-def outline(rows):
-    """Trace the boundary of a 4-connected pixel shape as one closed loop (unit steps)."""
+def outlines(rows):
+    """Trace each 4-connected pixel shape as one closed loop (unit steps).
+
+    FreeType renders a glyph crisply when every shape is a single outline;
+    one contour per pixel or per row gets blurred by its auto-hinter.
+    """
     h = len(rows)
     edges = set()
     for r, row in enumerate(rows):
@@ -22,20 +27,22 @@ def outline(rows):
                 if (b, a) in edges: edges.remove((b, a))
                 else: edges.add((a, b))
     nxt = {a: b for a, b in edges}
-    assert len(nxt) == len(edges), "shape must be a single simple outline"
-    start = min(nxt); loop = [start]; p = nxt[start]
-    while p != start:
-        loop.append(p); p = nxt[p]
-    assert len(loop) == len(edges), "shape has more than one outline"
-    return loop
+    assert len(nxt) == len(edges), "outlines may not touch at a corner only"
+    loops = []
+    while nxt:
+        start = min(nxt); loop = [start]; p = nxt.pop(start)
+        while p != start:
+            loop.append(p); p = nxt.pop(p)
+        loops.append(loop)
+    return loops
 
 glyf = f["glyf"]; hmtx = f["hmtx"]; order = f.getGlyphOrder()
-for name, cp, rows in (("uni2191", 0x2191, UP), ("uni2193", 0x2193, DOWN)):
-    loop = outline(rows)
+for name, cp, rows in (("uni2191", 0x2191, UP), ("uni2193", 0x2193, DOWN), ("uni23F8", 0x23F8, PAUSE)):
     pen = TTGlyphPen(None)
-    pen.moveTo((u(loop[0][0]), u(loop[0][1])))
-    for x, y in loop[1:]: pen.lineTo((u(x), u(y)))
-    pen.closePath()
+    for loop in outlines(rows):
+        pen.moveTo((u(loop[0][0]), u(loop[0][1])))
+        for x, y in loop[1:]: pen.lineTo((u(x), u(y)))
+        pen.closePath()
     g = pen.glyph(); g.recalcBounds(glyf)
     if name not in order: order.append(name)
     glyf[name] = g; hmtx[name] = (u(6), g.xMin)
