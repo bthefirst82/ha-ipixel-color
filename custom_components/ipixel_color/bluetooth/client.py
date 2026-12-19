@@ -84,7 +84,29 @@ class BluetoothClient:
 
             # Store and enable notifications
             self._notification_handler = notification_handler
-            await self._client.start_notify(NOTIFY_UUID, notification_handler)
+            try:
+                await self._client.start_notify(NOTIFY_UUID, notification_handler)
+            except Exception as err:  # noqa: BLE001 - backend errors vary (BlueZ/D-Bus, ESPHome proxy)
+                # A stale GATT service cache (e.g. after switching Bluetooth adapter)
+                # makes StartNotify fail. Clear the cache and connect once more.
+                _LOGGER.warning("Enabling notifications failed (%s) - clearing service cache and reconnecting", err)
+                try:
+                    await self._client.clear_cache()
+                except Exception as clear_err:  # noqa: BLE001
+                    _LOGGER.debug("Could not clear service cache: %s", clear_err)
+                await self.disconnect()
+                ble_device = bluetooth.async_ble_device_from_address(
+                    self._hass, self._address, connectable=True
+                ) or ble_device
+                self._client = await establish_connection(
+                    BleakClientWithServiceCache,
+                    ble_device,
+                    ble_device.name or "iPIXEL Display",
+                    disconnected_callback=self._disconnected_callback,
+                    max_attempts=3,
+                )
+                self._connected = True
+                await self._client.start_notify(NOTIFY_UUID, notification_handler)
             _LOGGER.info("Successfully connected to iPIXEL device")
             return True
 
