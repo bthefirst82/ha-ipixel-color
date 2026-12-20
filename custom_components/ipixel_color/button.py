@@ -124,10 +124,10 @@ class iPIXELSyncTimeButton(ButtonEntity):
             if success:
                 _LOGGER.info("Time synchronized successfully")
             else:
-                _LOGGER.error("Failed to sync time")
+                _LOGGER.log(self._api.failure_level, "Failed to sync time")
 
         except Exception as err:
-            _LOGGER.error("Error during time sync: %s", err)
+            _LOGGER.log(self._api.failure_level, "Error during time sync: %s", err)
 
     @property
     def available(self) -> bool:

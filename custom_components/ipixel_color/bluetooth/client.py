@@ -40,7 +40,7 @@ class BluetoothClient:
 
     def _disconnected_callback(self, client: BleakClientWithServiceCache) -> None:
         """Called when device disconnects."""
-        _LOGGER.warning("iPIXEL device %s disconnected", self._address)
+        _LOGGER.info("iPIXEL device %s disconnected", self._address)
         self._connected = False
 
     async def connect(self, notification_handler: Callable[[Any, bytearray], None]) -> bool:
@@ -111,10 +111,10 @@ class BluetoothClient:
             return True
 
         except BleakError as err:
-            _LOGGER.error("Failed to connect to %s: %s", self._address, err)
+            _LOGGER.debug("Failed to connect to %s: %s", self._address, err)
             raise iPIXELConnectionError(f"Connection failed: {err}") from err
         except Exception as err:
-            _LOGGER.error("Unexpected error connecting to %s: %s", self._address, err)
+            _LOGGER.debug("Unexpected error connecting to %s: %s", self._address, err)
             raise iPIXELConnectionError(f"Connection failed: {err}") from err
 
     async def disconnect(self) -> None:
@@ -196,7 +196,7 @@ class BluetoothClient:
 
             return True
         except BleakError as err:
-            _LOGGER.error("Failed to send command: %s", err)
+            _LOGGER.debug("Failed to send command: %s", err)
             return False
 
     @property

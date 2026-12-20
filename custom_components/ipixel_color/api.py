@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -22,6 +23,10 @@ from .exceptions import iPIXELConnectionError
 
 _LOGGER = logging.getLogger(__name__)
 
+# While the display is unreachable (e.g. switched off at the mains), try to
+# connect at most this often instead of on every update.
+OFFLINE_RETRY_INTERVAL = 30  # seconds
+
 
 class iPIXELAPI:
     """iPIXEL Color device API client - simplified facade."""
@@ -38,10 +43,54 @@ class iPIXELAPI:
         self._power_state = False
         self._device_info: dict[str, Any] | None = None
         self._device_response: bytes | None = None
-        
+        self._offline_since: float | None = None
+        self._next_attempt = 0.0
+
+    @property
+    def is_offline(self) -> bool:
+        """True while the display is known to be unreachable."""
+        return self._offline_since is not None
+
+    @property
+    def failure_level(self) -> int:
+        """Log level for a failed update: ERROR, or DEBUG while offline.
+
+        A display that is switched off would otherwise log an error on every
+        update; going offline and coming back are logged once instead.
+        """
+        return logging.DEBUG if self.is_offline else logging.ERROR
+
     async def connect(self) -> bool:
-        """Connect to the iPIXEL device."""
-        return await self._bluetooth.connect(self._notification_handler)
+        """Connect to the iPIXEL device.
+
+        While the display is unreachable, attempts are limited to one per
+        OFFLINE_RETRY_INTERVAL; in between this raises right away.
+        """
+        now = time.monotonic()
+        if self.is_offline and now < self._next_attempt:
+            raise iPIXELConnectionError(
+                f"Display unreachable, next connection attempt in {self._next_attempt - now:.0f} s"
+            )
+        try:
+            result = await self._bluetooth.connect(self._notification_handler)
+        except iPIXELConnectionError as err:
+            now = time.monotonic()
+            if not self.is_offline:
+                self._offline_since = now
+                _LOGGER.warning(
+                    "iPIXEL display %s is unreachable (%s). Retrying every %d s; "
+                    "failed updates are logged at debug level until it is back",
+                    self._address, err, OFFLINE_RETRY_INTERVAL,
+                )
+            self._next_attempt = now + OFFLINE_RETRY_INTERVAL
+            raise
+        if self.is_offline:
+            _LOGGER.warning(
+                "iPIXEL display %s is reachable again (after %.0f min)",
+                self._address, (time.monotonic() - self._offline_since) / 60,
+            )
+            self._offline_since = None
+        return result
     
     async def disconnect(self) -> None:
         """Disconnect from the device."""
@@ -53,7 +102,7 @@ class iPIXELAPI:
         try:
             return await self.connect()
         except iPIXELConnectionError as err:
-            _LOGGER.error("Reconnect failed: %s", err)
+            _LOGGER.log(self.failure_level, "Reconnect failed: %s", err)
             return False
 
     async def _send_frames(self, commands: list[bytes]) -> bool:
@@ -63,10 +112,10 @@ class iPIXELAPI:
             try:
                 success = await self._bluetooth.send_command(command)
             except iPIXELConnectionError as err:
-                _LOGGER.warning("Image frame %d/%d not sent: %s", i + 1, len(commands), err)
+                _LOGGER.debug("Image frame %d/%d not sent: %s", i + 1, len(commands), err)
                 return False
             if not success:
-                _LOGGER.warning("Failed to send image frame %d/%d", i + 1, len(commands))
+                _LOGGER.debug("Failed to send image frame %d/%d", i + 1, len(commands))
                 return False
         return True
     
@@ -189,7 +238,12 @@ class iPIXELAPI:
                 self._device_response = bytes(data)
                 response_received.set()
             
-            # Enable notifications temporarily
+            # Swap the main notification handler for a temporary one; starting
+            # a second one fails with "Notifications are already enabled"
+            try:
+                await self._bluetooth._client.stop_notify("0000fa03-0000-1000-8000-00805f9b34fb")
+            except Exception as err:  # noqa: BLE001 - not started yet is fine
+                _LOGGER.debug("Could not stop notifications before device info: %s", err)
             await self._bluetooth._client.start_notify(
                 "0000fa03-0000-1000-8000-00805f9b34fb", response_handler
             )
@@ -211,6 +265,9 @@ class iPIXELAPI:
             finally:
                 await self._bluetooth._client.stop_notify(
                     "0000fa03-0000-1000-8000-00805f9b34fb"
+                )
+                await self._bluetooth._client.start_notify(
+                    "0000fa03-0000-1000-8000-00805f9b34fb", self._notification_handler
                 )
             
             _LOGGER.info("Device info retrieved: %s", self._device_info)
@@ -268,7 +325,7 @@ class iPIXELAPI:
             if not await self._send_frames(commands):
                 _LOGGER.warning("Sending image failed - reconnecting and retrying once")
                 if not await self._reconnect() or not await self._send_frames(commands):
-                    _LOGGER.error("Display update failed after reconnect")
+                    _LOGGER.log(self.failure_level, "Display update failed after reconnect")
                     return False
 
             _LOGGER.info(
@@ -282,7 +339,7 @@ class iPIXELAPI:
             return True
 
         except Exception as err:
-            _LOGGER.error("Error displaying text: %s", err)
+            _LOGGER.log(self.failure_level, "Error displaying text: %s", err)
             return False
 
     async def display_text_pypixelcolor(

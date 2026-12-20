@@ -1,4 +1,5 @@
-"""Add pixel symbols to the 3x5 bitmap TTF: arrows U+2191 up, U+2193 down, pause U+23F8, thin space U+2009."""
+"""Add pixel symbols to the 3x5 bitmap TTF: arrows U+2191 up, U+2193 down, pause U+23F8,
+thin space U+2009, and a clearer W (the 3 px wide one looks like an H)."""
 import sys
 from fontTools.ttLib import TTFont
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -6,8 +7,29 @@ path = sys.argv[1]
 f = TTFont(path)
 P = 2048 / 6  # one pixel in font units (font rounds down: 341, 682, 1024, ...)
 def u(v): return int(v * P)
-UP = ["..#..", ".###.", "#####", "..#..", "..#.."]  # top row first
+# Glyphs drawn on the LED grid: at size 12 one font pixel is 2x2 LEDs, so
+# these use half pixels (10 rows = full 5 px height). "#" = lit LED, top row first.
+UP = ["..#..",
+      ".###.",
+      "#####",
+      "..#..",
+      "..#..",
+      "..#..",
+      "..#..",
+      "..#..",
+      "..#..",
+      "..#.."]
 DOWN = list(reversed(UP))
+W = ["##....##",
+     "##....##",
+     "##....##",
+     "##....##",
+     "##.##.##",
+     "##.##.##",
+     "##.##.##",
+     "##.##.##",
+     "########",
+     "########"]
 # Pause: drawn on a half-pixel grid so that at size 12 (2 LEDs per font
 # pixel) it becomes two 3-LED bars with a 2-LED gap. Units are half pixels.
 PAUSE_HALF = [(0, 3), (5, 8)]  # (x_start, x_end) of each bar, in half pixels
@@ -39,15 +61,17 @@ def outlines(rows):
     return loops
 
 glyf = f["glyf"]; hmtx = f["hmtx"]; order = f.getGlyphOrder()
-for name, cp, rows in (("uni2191", 0x2191, UP), ("uni2193", 0x2193, DOWN)):
+w_name = f.getBestCmap()[ord("W")]
+for name, cp, rows in (("uni2191", 0x2191, UP), ("uni2193", 0x2193, DOWN), (w_name, ord("W"), W)):
     pen = TTGlyphPen(None)
     for loop in outlines(rows):
-        pen.moveTo((u(loop[0][0]), u(loop[0][1])))
-        for x, y in loop[1:]: pen.lineTo((u(x), u(y)))
+        pen.moveTo((u(loop[0][0] / 2), u(loop[0][1] / 2)))
+        for x, y in loop[1:]: pen.lineTo((u(x / 2), u(y / 2)))
         pen.closePath()
     g = pen.glyph(); g.recalcBounds(glyf)
     if name not in order: order.append(name)
-    glyf[name] = g; hmtx[name] = (u(6), g.xMin)
+    # advance: glyph width + 2 LEDs (one font pixel), like the other glyphs
+    glyf[name] = g; hmtx[name] = (u((len(rows[0]) + 2) / 2), g.xMin)
     for t in f["cmap"].tables:
         if t.isUnicode(): t.cmap[cp] = name
 # Pause glyph (U+23F8), one rectangle per bar, full 5 px height

@@ -40,11 +40,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await api.get_device_info()
         
     except iPIXELTimeoutError as err:
-        _LOGGER.error("Connection timeout to iPIXEL device %s: %s", address, err)
+        _LOGGER.warning("Connection timeout to iPIXEL device %s: %s", address, err)
         raise ConfigEntryNotReady(f"Connection timeout: {err}") from err
         
     except iPIXELConnectionError as err:
-        _LOGGER.error("Failed to connect to iPIXEL device %s: %s", address, err)
+        _LOGGER.warning("Failed to connect to iPIXEL device %s: %s", address, err)
         raise ConfigEntryNotReady(f"Connection failed: {err}") from err
     
     # Store API instance in hass.data

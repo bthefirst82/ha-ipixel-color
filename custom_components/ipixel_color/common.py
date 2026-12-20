@@ -132,7 +132,7 @@ async def update_ipixel_display(hass: HomeAssistant, device_name: str, api, text
             return await _update_textimage_mode(hass, device_name, api, text)
 
     except Exception as err:
-        _LOGGER.error("Error during display update: %s", err)
+        _LOGGER.log(api.failure_level, "Error during display update: %s", err)
         return False
 
 
@@ -195,12 +195,12 @@ async def _update_textimage_mode(hass: HomeAssistant, device_name: str, api, tex
                        processed_text, corner_text or "-", font_name or "OpenSans-Light.ttf",
                        f"{font_size:.1f}px" if font_size else "Auto", antialias, line_spacing, text_color, bg_color)
         else:
-            _LOGGER.error("Display update failed")
+            _LOGGER.log(api.failure_level, "Display update failed")
             
         return success
         
     except Exception as err:
-        _LOGGER.error("Error in textimage mode update: %s", err)
+        _LOGGER.log(api.failure_level, "Error in textimage mode update: %s", err)
         return False
 
 
@@ -246,12 +246,12 @@ async def _update_clock_mode(hass: HomeAssistant, device_name: str, api) -> bool
             _LOGGER.info("Clock mode activated: style=%d, 24h=%s, show_date=%s",
                        clock_style, format_24, show_date)
         else:
-            _LOGGER.error("Failed to activate clock mode")
+            _LOGGER.log(api.failure_level, "Failed to activate clock mode")
 
         return success
 
     except Exception as err:
-        _LOGGER.error("Error in clock mode update: %s", err)
+        _LOGGER.log(api.failure_level, "Error in clock mode update: %s", err)
         return False
 
 
@@ -349,12 +349,12 @@ async def _update_text_mode(hass: HomeAssistant, device_name: str, api, text: st
             _LOGGER.info("Text mode update successful: %s (color=#%s, bg=%s, font=%s, anim=%d, speed=%d)",
                        processed_text, color, f"#{bg_color}" if bg_color else "none", font, animation, speed)
         else:
-            _LOGGER.error("Text mode update failed")
+            _LOGGER.log(api.failure_level, "Text mode update failed")
 
         return success
 
     except Exception as err:
-        _LOGGER.error("Error in text mode update: %s", err)
+        _LOGGER.log(api.failure_level, "Error in text mode update: %s", err)
         return False
 
 
