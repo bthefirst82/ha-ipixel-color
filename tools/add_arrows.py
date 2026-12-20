@@ -1,5 +1,6 @@
 """Add pixel symbols to the 3x5 bitmap TTF: arrows U+2191 up, U+2193 down, pause U+23F8,
-thin space U+2009, punctuation space U+2008 (colon width), and a clearer W (the 3 px wide one looks like an H)."""
+thin space U+2009, punctuation space U+2008 (colon width), a clearer W (the 3 px wide one
+looks like an H) and a 7 with a slanted stem."""
 import sys
 from fontTools.ttLib import TTFont
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -30,6 +31,17 @@ W = ["##....##",
      "##.##.##",
      "########",
      "###..###"]  # notch in the bottom stroke makes the W read clearer
+# 7 with a slanted stem (the original is a mirrored L that looks odd next to a 1)
+SEVEN = ["######",
+         "######",
+         "....##",
+         "....##",
+         "...##.",
+         "...##.",
+         "..##..",
+         "..##..",
+         "..##..",
+         "..##.."]
 # Pause: drawn on a half-pixel grid so that at size 12 (2 LEDs per font
 # pixel) it becomes two 3-LED bars with a 2-LED gap. Units are half pixels.
 PAUSE_HALF = [(0, 3), (5, 8)]  # (x_start, x_end) of each bar, in half pixels
@@ -62,7 +74,8 @@ def outlines(rows):
 
 glyf = f["glyf"]; hmtx = f["hmtx"]; order = f.getGlyphOrder()
 w_name = f.getBestCmap()[ord("W")]
-for name, cp, rows in (("uni2191", 0x2191, UP), ("uni2193", 0x2193, DOWN), (w_name, ord("W"), W)):
+seven_name = f.getBestCmap()[ord("7")]
+for name, cp, rows in (("uni2191", 0x2191, UP), ("uni2193", 0x2193, DOWN), (w_name, ord("W"), W), (seven_name, ord("7"), SEVEN)):
     pen = TTGlyphPen(None)
     for loop in outlines(rows):
         pen.moveTo((u(loop[0][0] / 2), u(loop[0][1] / 2)))
