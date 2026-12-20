@@ -29,7 +29,7 @@ W = ["##....##",
      "##.##.##",
      "##.##.##",
      "########",
-     "########"]
+     "###..###"]  # notch in the bottom stroke makes the W read clearer
 # Pause: drawn on a half-pixel grid so that at size 12 (2 LEDs per font
 # pixel) it becomes two 3-LED bars with a 2-LED gap. Units are half pixels.
 PAUSE_HALF = [(0, 3), (5, 8)]  # (x_start, x_end) of each bar, in half pixels
