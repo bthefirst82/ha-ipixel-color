@@ -1,5 +1,5 @@
 """Add pixel symbols to the 3x5 bitmap TTF: arrows U+2191 up, U+2193 down, pause U+23F8,
-thin space U+2009, punctuation space U+2008 (colon width), a clearer W (the 3 px wide one
+thin space U+2009, hair space U+200A, punctuation space U+2008 (colon width), a clearer W (the 3 px wide one
 looks like an H) and a 7 with a slanted stem."""
 import sys
 from fontTools.ttLib import TTFont
@@ -106,6 +106,13 @@ if "uni2009" not in order: order.append("uni2009")
 glyf["uni2009"] = g; hmtx["uni2009"] = (u(1), 0)
 for t in f["cmap"].tables:
     if t.isUnicode(): t.cmap[0x2009] = "uni2009"
+# Hair space (U+200A): empty glyph, 1 LED advance at size 12 (half a pixel),
+# to set a unit (W, %, °C) slightly apart from the number
+g = TTGlyphPen(None).glyph()
+if "uni200A" not in order: order.append("uni200A")
+glyf["uni200A"] = g; hmtx["uni200A"] = (u(0.5), 0)
+for t in f["cmap"].tables:
+    if t.isUnicode(): t.cmap[0x200A] = "uni200A"
 # Punctuation space (U+2008): empty glyph as wide as the colon, so a
 # blinking colon can be "switched off" without moving the other characters
 colon_name = f.getBestCmap()[ord(":")]
