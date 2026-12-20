@@ -18,7 +18,7 @@ from .device.clock import make_clock_mode_command, make_time_command
 from .device.text import make_text_command
 from .device.image import make_image_command
 from .device.info import build_device_info_command, parse_device_response
-from .display.text_renderer import render_text_to_png
+from .display.text_renderer import BLINK_PREFIX, render_blink_gif, render_text_to_png
 from .exceptions import iPIXELConnectionError
 
 _LOGGER = logging.getLogger(__name__)
@@ -308,13 +308,20 @@ class iPIXELAPI:
             width = device_info["width"]
             height = device_info["height"]
 
-            # Render text to PNG with color gradient
-            png_data = render_text_to_png(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text)
+            # Render text to PNG with color gradient; "{blink}..." becomes a
+            # GIF with blinking colons that the display animates by itself
+            if text.startswith(BLINK_PREFIX):
+                text = text[len(BLINK_PREFIX):]
+                png_data = render_blink_gif(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text)
+                extension = ".gif"
+            else:
+                png_data = render_text_to_png(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text)
+                extension = ".png"
 
             # Generate image commands using pypixelcolor
             commands = make_image_command(
                 image_bytes=png_data,
-                file_extension=".png",
+                file_extension=extension,
                 resize_method="crop",
                 device_info_dict=device_info
             )
@@ -329,11 +336,12 @@ class iPIXELAPI:
                     return False
 
             _LOGGER.info(
-                "Text rendered as image: '%s' (%dx%d, %d bytes PNG, %d frames)",
+                "Text rendered as image: '%s' (%dx%d, %d bytes %s, %d frames)",
                 text,
                 width,
                 height,
                 len(png_data),
+                extension[1:].upper(),
                 len(commands)
             )
             return True

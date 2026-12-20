@@ -172,6 +172,29 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
     return png_buffer.getvalue()
 
 
+# Text starting with this marker is sent as a two-frame GIF in which every
+# ":" blinks (0.5 s on, 0.5 s off); the display plays the animation itself.
+BLINK_PREFIX = "{blink}"
+# Empty glyph as wide as the colon (in the bundled 3x5 font), so switching the
+# colon off does not shift the other characters
+BLINK_OFF_CHAR = "\u2008"
+
+
+def render_blink_gif(text: str, width: int, height: int, *args, frame_ms: int = 500, **kwargs) -> bytes:
+    """Render text as a looping two-frame GIF: with and without its colons.
+
+    Takes the same arguments as render_text_to_png.
+    """
+    frames = []
+    for variant in (text, text.replace(":", BLINK_OFF_CHAR)):
+        png = render_text_to_png(variant, width, height, *args, **kwargs)
+        frames.append(Image.open(io.BytesIO(png)).convert("RGB"))
+    buffer = io.BytesIO()
+    frames[0].save(buffer, format="GIF", save_all=True, append_images=frames[1:],
+                   duration=frame_ms, loop=0, disposal=1)
+    return buffer.getvalue()
+
+
 def _ink_box(draw: ImageDraw.ImageDraw, text: str, font_obj) -> tuple[int, int, int, int]:
     """Bounding box of the pixels actually drawn for text at (0, 0).
 
