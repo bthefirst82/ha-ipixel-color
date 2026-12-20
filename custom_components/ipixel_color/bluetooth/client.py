@@ -85,7 +85,8 @@ class BluetoothClient:
             # Store and enable notifications
             self._notification_handler = notification_handler
             try:
-                await self._client.start_notify(NOTIFY_UUID, notification_handler)
+                # BlueZ can hang here with a stale service cache
+                await asyncio.wait_for(self._client.start_notify(NOTIFY_UUID, notification_handler), timeout=10.0)
             except Exception as err:  # noqa: BLE001 - backend errors vary (BlueZ/D-Bus, ESPHome proxy)
                 # A stale GATT service cache (e.g. after switching Bluetooth adapter)
                 # makes StartNotify fail. Clear the cache and connect once more.
@@ -106,7 +107,7 @@ class BluetoothClient:
                     max_attempts=3,
                 )
                 self._connected = True
-                await self._client.start_notify(NOTIFY_UUID, notification_handler)
+                await asyncio.wait_for(self._client.start_notify(NOTIFY_UUID, notification_handler), timeout=10.0)
             _LOGGER.info("Successfully connected to iPIXEL device")
             return True
 

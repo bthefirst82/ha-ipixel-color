@@ -238,43 +238,47 @@ class iPIXELAPI:
                 self._device_response = bytes(data)
                 response_received.set()
             
-            # Swap the main notification handler for a temporary one; starting
-            # a second one fails with "Notifications are already enabled"
-            try:
-                await self._bluetooth._client.stop_notify("0000fa03-0000-1000-8000-00805f9b34fb")
-            except Exception as err:  # noqa: BLE001 - not started yet is fine
-                _LOGGER.debug("Could not stop notifications before device info: %s", err)
-            await self._bluetooth._client.start_notify(
-                "0000fa03-0000-1000-8000-00805f9b34fb", response_handler
-            )
-            
-            try:
-                # Send command
-                await self._bluetooth._client.write_gatt_char(
-                    "0000fa02-0000-1000-8000-00805f9b34fb", command
-                )
-                
-                # Wait for response (5 second timeout)
-                await asyncio.wait_for(response_received.wait(), timeout=5.0)
-                
-                if self._device_response:
-                    self._device_info = parse_device_response(self._device_response)
-                else:
-                    raise Exception("No response received")
-                    
-            finally:
-                await self._bluetooth._client.stop_notify(
-                    "0000fa03-0000-1000-8000-00805f9b34fb"
-                )
+            async def _exchange() -> None:
+                # Swap the main notification handler for a temporary one; starting
+                # a second one fails with "Notifications are already enabled"
+                try:
+                    await self._bluetooth._client.stop_notify("0000fa03-0000-1000-8000-00805f9b34fb")
+                except Exception as err:  # noqa: BLE001 - not started yet is fine
+                    _LOGGER.debug("Could not stop notifications before device info: %s", err)
                 await self._bluetooth._client.start_notify(
-                    "0000fa03-0000-1000-8000-00805f9b34fb", self._notification_handler
+                    "0000fa03-0000-1000-8000-00805f9b34fb", response_handler
                 )
+            
+                try:
+                    # Send command
+                    await self._bluetooth._client.write_gatt_char(
+                        "0000fa02-0000-1000-8000-00805f9b34fb", command
+                    )
+                
+                    # Wait for response (5 second timeout)
+                    await asyncio.wait_for(response_received.wait(), timeout=5.0)
+                
+                    if self._device_response:
+                        self._device_info = parse_device_response(self._device_response)
+                    else:
+                        raise Exception("No response received")
+                    
+                finally:
+                    await self._bluetooth._client.stop_notify(
+                        "0000fa03-0000-1000-8000-00805f9b34fb"
+                    )
+                    await self._bluetooth._client.start_notify(
+                        "0000fa03-0000-1000-8000-00805f9b34fb", self._notification_handler
+                    )
+
+            # BlueZ can hang on (Start|Stop)Notify; never let that block setup
+            await asyncio.wait_for(_exchange(), timeout=15.0)
             
             _LOGGER.info("Device info retrieved: %s", self._device_info)
             return self._device_info
             
         except Exception as err:
-            _LOGGER.error("Failed to get device info: %s", err)
+            _LOGGER.warning("Failed to get device info, using 64x16 defaults: %s", err)
             # Return default values
             self._device_info = {
                 "width": 64,
