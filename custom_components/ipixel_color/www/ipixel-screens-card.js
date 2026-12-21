@@ -96,6 +96,9 @@ function parseCfg(item) {
   return { k: "tekst", t: item.summary };
 }
 
+// Built-in originals stay as they are; you edit a copy ("kopie": true)
+function isOriginal(c) { return !!KINDS[c.k]?.builtin && !c.kopie; }
+
 function esc(s) {
   return String(s ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
 }
@@ -201,6 +204,8 @@ class IpixelScreensCard extends HTMLElement {
         .mdi input { flex: 1; }
         .spacer { flex: 1; }
         [hidden] { display: none !important; }
+        .ro .icons, .ro .mdi { pointer-events: none; opacity: .6; }
+        .note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(142, 68, 173, .15); font-size: .9em; }
         #hidden { position: absolute; width: 0; height: 0; overflow: hidden; }
       </style>
       <div class="banner" id="banner"><span id="bannerText"></span><button id="stop">Stoppen</button></div>
@@ -209,6 +214,8 @@ class IpixelScreensCard extends HTMLElement {
         <h3 id="edTitle"></h3>
         <div class="preview"><img id="img" alt=""></div>
         <div class="hint" id="hint"></div>
+        <div class="note" id="roNote">Dit is een ingebouwd scherm; dat blijft altijd zoals het is.
+          Wil je iets aanpassen, maak dan een kopie: die kun je naar wens wijzigen en zet je ernaast in de rotatie.</div>
         <div class="row">
           <label>Naam<input id="name" maxlength="40"></label>
           <label id="kindBox">Soort<select id="kind">
@@ -238,6 +245,7 @@ class IpixelScreensCard extends HTMLElement {
           <button id="entIcon" data-kind="entiteit">Icoon van entiteit</button>
         </div>
         <div class="row">
+          <button class="main" id="copy">Kopie maken om aan te passen</button>
           <button class="main" id="save">Opslaan</button>
           <select id="showMode" style="width:auto">${SHOW_MODES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
           <button id="show">Nu tonen</button>
@@ -273,6 +281,7 @@ class IpixelScreensCard extends HTMLElement {
       else this._hint("Deze entiteit heeft geen eigen icoon ingesteld; typ een mdi:-naam.");
     });
     $("save").addEventListener("click", () => this._save());
+    $("copy").addEventListener("click", () => this._copy());
     $("show").addEventListener("click", () => this._save($("showMode").value));
     $("up").addEventListener("click", () => this._move(-1));
     $("down").addEventListener("click", () => this._move(1));
@@ -409,7 +418,7 @@ class IpixelScreensCard extends HTMLElement {
     $("edTitle").textContent = item ? `Scherm bewerken: ${item.summary}` : "Nieuw scherm";
     $("name").value = item ? item.summary : "";
     $("kind").value = c.k === "entiteit" ? "entiteit" : "tekst";
-    $("kindLabel").value = `${KINDS[c.k]?.label || c.k} (ingebouwd)`;
+    $("kindLabel").value = `${KINDS[c.k]?.label || c.k} (${c.kopie ? "kopie van ingebouwd" : "ingebouwd"})`;
     $("text").value = c.t || "";
     $("entity").value = c.e || "";
     $("label").value = c.l || "";
@@ -417,7 +426,14 @@ class IpixelScreensCard extends HTMLElement {
     $("dec").value = String(c.d ?? 0);
     $("date").checked = c.dt !== false;
     $("mdi").value = c.m || "";
-    $("del").hidden = !item || !!KINDS[c.k]?.builtin;
+    const ro = !!item && isOriginal(c);
+    this._ed.ro = ro;
+    $("editor").classList.toggle("ro", ro);
+    $("roNote").hidden = !ro;
+    $("copy").hidden = !ro;
+    $("save").hidden = ro;
+    for (const id of ["name", "date"]) $(id).disabled = ro;
+    $("del").hidden = !item || ro;
     $("up").hidden = $("down").hidden = !item;
     $("show").textContent = item ? "Nu tonen" : "Opslaan en tonen";
     this._showKindFields();
@@ -449,6 +465,7 @@ class IpixelScreensCard extends HTMLElement {
       row.innerHTML = `<label>${esc(label)}<input data-key="${key}" list="entities" placeholder="${esc(def)}"></label>`;
       const input = row.querySelector("input");
       input.value = (this._ed.orig.k === k && this._ed.orig[key]) || "";
+      input.disabled = !!this._ed.ro;
       input.addEventListener("input", () => this._changed());
       box.appendChild(row);
     }
@@ -515,6 +532,7 @@ class IpixelScreensCard extends HTMLElement {
     const $ = this.$;
     const k = this._ed.k;
     const c = { k };
+    if (this._ed.orig.kopie && this._ed.orig.k === k) c.kopie = true;
     if (k === "tekst") c.t = $("text").value.trim();
     if (k === "entiteit") {
       c.e = $("entity").value.trim(); c.l = $("label").value.trim(); c.u = $("unit").value.trim();
@@ -555,8 +573,36 @@ class IpixelScreensCard extends HTMLElement {
     }
   }
 
+  async _showOnly(name, showMode) {
+    await this._hass.callService("input_text", "set_value", { entity_id: this._config.takeover_name, value: name });
+    await this._hass.callService("input_select", "select_option", { entity_id: this._config.takeover_mode, option: showMode });
+  }
+
+  async _copy() {
+    const orig = this._items.find((it) => it.uid === this._ed.uid);
+    if (!orig) return;
+    let name = `${orig.summary} (kopie)`;
+    for (let n = 2; this._items.some((it) => it.summary === name); n++) name = `${orig.summary} (kopie ${n})`;
+    const c = { ...parseCfg(orig), kopie: true };
+    const list = this._config.list;
+    await this._hass.callService("todo", "add_item", { entity_id: list, item: name, description: JSON.stringify(c) });
+    const r = await this._hass.callWS({ type: "todo/item/list", entity_id: list });
+    const it = r.items.find((x) => x.summary === name);
+    if (!it) return;
+    // Right after the original, switched off until you have adjusted it
+    await this._hass.callWS({ type: "todo/item/move", entity_id: list, uid: it.uid, previous_uid: orig.uid });
+    await this._hass.callService("todo", "update_item", { entity_id: list, item: it.uid, status: "completed" });
+    this._open({ ...it, status: "completed" });
+    this._hint("Kopie gemaakt (staat nog uit). Pas hem aan, sla op en zet hem aan met het schuifje.");
+  }
+
   async _save(showMode = "Voorbeeld") {
     const $ = this.$;
+    if (this._ed.ro) {
+      await this._showOnly($("name").value.trim(), showMode);
+      this._hint("Het bord toont dit scherm nu.");
+      return;
+    }
     const name = $("name").value.trim();
     const c = this._cfg();
     if (!name) { this._hint("Geef het scherm een naam."); return; }
@@ -577,10 +623,9 @@ class IpixelScreensCard extends HTMLElement {
     }
     $("edTitle").textContent = `Scherm bewerken: ${name}`;
     $("up").hidden = $("down").hidden = false;
-    $("del").hidden = !!KINDS[c.k]?.builtin;
+    $("del").hidden = false;
     $("show").textContent = "Nu tonen";
-    await this._hass.callService("input_text", "set_value", { entity_id: this._config.takeover_name, value: name });
-    await this._hass.callService("input_select", "select_option", { entity_id: this._config.takeover_mode, option: showMode });
+    await this._showOnly(name, showMode);
     this._hint(showMode === "Voorbeeld" ? "Opgeslagen; het bord toont dit scherm nu 10 seconden."
                                         : "Opgeslagen; het bord toont nu alleen dit scherm.");
   }
