@@ -311,6 +311,29 @@ class iPIXELAPI:
             }
             return self._device_info
     
+    def render_image(self, text: str, antialias: bool = True, font_size: float | None = None, font: str | None = None,
+                     line_spacing: int = 0, text_color: str = "ffffff", bg_color: str = "000000",
+                     corner_text: str | None = None) -> tuple[bytes, str]:
+        """Render text as sent to the display: (image bytes, ".png" or ".gif").
+
+        "{blink}..." becomes a GIF with blinking colons that the display
+        animates by itself; "{auto}..." picks the largest size up to font_size.
+        """
+        info = self._device_info or {"width": 64, "height": 16}
+        width, height = info["width"], info["height"]
+        blink = False
+        max_font_size = None
+        while text.startswith((BLINK_PREFIX, AUTO_SIZE_PREFIX)):
+            if text.startswith(BLINK_PREFIX):
+                blink, text = True, text[len(BLINK_PREFIX):]
+            else:
+                # Never larger than the configured size
+                max_font_size, font_size = font_size, None
+                text = text[len(AUTO_SIZE_PREFIX):]
+        if blink:
+            return render_blink_gif(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text, max_font_size), ".gif"
+        return render_text_to_png(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text, max_font_size), ".png"
+
     async def display_text(self, text: str, antialias: bool = True, font_size: float | None = None, font: str | None = None, line_spacing: int = 0, text_color: str = "ffffff", bg_color: str = "000000", corner_text: str | None = None) -> bool:
         """Display text as image using PIL and pypixelcolor with color gradient mapping.
 
@@ -327,26 +350,8 @@ class iPIXELAPI:
         try:
             # Get device dimensions
             device_info = await self.get_device_info()
-            width = device_info["width"]
-            height = device_info["height"]
-
-            # Render text to PNG with color gradient; "{blink}..." becomes a
-            # GIF with blinking colons that the display animates by itself
-            blink = False
-            max_font_size = None
-            while text.startswith((BLINK_PREFIX, AUTO_SIZE_PREFIX)):
-                if text.startswith(BLINK_PREFIX):
-                    blink, text = True, text[len(BLINK_PREFIX):]
-                else:
-                    # Never larger than the configured size
-                    max_font_size, font_size = font_size, None
-                    text = text[len(AUTO_SIZE_PREFIX):]
-            if blink:
-                png_data = render_blink_gif(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text, max_font_size)
-                extension = ".gif"
-            else:
-                png_data = render_text_to_png(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text, max_font_size)
-                extension = ".png"
+            width, height = device_info["width"], device_info["height"]
+            png_data, extension = self.render_image(text, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text)
 
             # Generate image commands using pypixelcolor
             commands = make_image_command(

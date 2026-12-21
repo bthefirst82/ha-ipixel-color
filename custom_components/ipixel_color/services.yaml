@@ -52,3 +52,25 @@ display_text:
       default: [0, 0, 0]
       selector:
         color_rgb:
+render_preview:
+  name: Render preview
+  description: Render text and an optional corner icon/text as the display would show it, without sending it. Returns a data URL of an LED-look image.
+  fields:
+    text:
+      name: Text
+      description: Text as for the display (supports {auto} and {blink})
+      required: true
+      selector:
+        text:
+    corner:
+      name: Corner
+      description: Corner text, "icon:<name>" or "bits:WxH:HEX"
+      required: false
+      selector:
+        text:
+    include_icons:
+      name: Include icons
+      description: Also return all built-in pixel icons
+      required: false
+      selector:
+        boolean:

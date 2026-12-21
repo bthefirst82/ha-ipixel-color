@@ -100,6 +100,28 @@ async def resolve_template_variables(hass: HomeAssistant, text: str) -> str:
         return text
 
 
+async def render_preview_image(hass: HomeAssistant, device_name: str, api, text: str, corner_text: str | None = None) -> tuple[bytes, str]:
+    """Render text + corner as the display would show it, without sending it.
+
+    Uses the current font, size, spacing and colors. Returns the LED-look
+    preview (bytes, content type).
+    """
+    from .display.preview import render_led_preview
+
+    font_name = await _get_entity_setting(hass, device_name, "select", "font_select", str, api._address)
+    font_size = await _get_entity_setting(hass, device_name, "number", "font_size", float, api._address)
+    line_spacing = await _get_entity_setting(hass, device_name, "number", "line_spacing", int, api._address)
+    antialias = await _get_entity_setting(hass, device_name, "switch", "antialiasing", bool, api._address)
+    text_color = get_color_from_light_entity(hass, api._address, "text_color", default="ffffff")
+    bg_color = get_color_from_light_entity(hass, api._address, "background_color", default="000000")
+    text = (await resolve_template_variables(hass, text)).replace('\\n', '\n')
+    if corner_text:
+        corner_text = await resolve_template_variables(hass, corner_text)
+    image, _ = await hass.async_add_executor_job(
+        api.render_image, text, antialias, font_size, font_name, line_spacing, text_color, bg_color, corner_text)
+    return await hass.async_add_executor_job(render_led_preview, image)
+
+
 async def update_ipixel_display(hass: HomeAssistant, device_name: str, api, text: str = None) -> bool:
     """Update iPIXEL display with current settings - can be called from anywhere.
     

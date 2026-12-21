@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 from ..color import hex_to_rgb
 from ..const import CORNER_FONT, CORNER_FONT_SIZE, CORNER_GAP, CORNER_ICON_GAP, PIXEL_FONT_BASE_SIZES
 from ..fonts import get_font_path
-from .icons import ICON_PREFIX, ICONS
+from .icons import BITS_PREFIX, ICON_PREFIX, ICONS, decode_bits
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,6 +70,12 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
     corner_icon = None
     if corner_text.startswith(ICON_PREFIX):
         corner_icon = ICONS.get(corner_text[len(ICON_PREFIX):].strip())
+        if corner_icon is None:
+            _LOGGER.warning("Unknown icon '%s'", corner_text)
+            corner_text = ""
+    elif corner_text.startswith(BITS_PREFIX):
+        # Bitmap drawn elsewhere (e.g. an MDI icon rasterized by the wizard card)
+        corner_icon = decode_bits(corner_text)
         if corner_icon is None:
             _LOGGER.warning("Unknown icon '%s'", corner_text)
             corner_text = ""

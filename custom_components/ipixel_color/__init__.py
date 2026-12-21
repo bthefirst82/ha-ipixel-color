@@ -1,12 +1,19 @@
 """The iPIXEL Color integration."""
 from __future__ import annotations
 
+import base64
 import logging
+from pathlib import Path
 
+import voluptuous as vol
+
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
 from .api import iPIXELAPI, iPIXELConnectionError, iPIXELTimeoutError
 from .const import DOMAIN, CONF_ADDRESS, CONF_NAME
@@ -17,6 +24,43 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [Platform.SWITCH, Platform.TEXT, Platform.SENSOR, Platform.SELECT, Platform.NUMBER, Platform.BUTTON, Platform.LIGHT, Platform.IMAGE]
 
 # Type alias for iPIXEL config entries
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+# Dashboard card with a live preview (add as a Lovelace resource of type module)
+CARD_URL = "/ipixel_color/ipixel-wizard-card.js"
+
+PREVIEW_SCHEMA = vol.Schema({
+    vol.Required("text"): cv.string,
+    vol.Optional("corner", default=""): cv.string,
+    vol.Optional("include_icons", default=False): cv.boolean,
+})
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the preview service and serve the wizard card."""
+    from .common import render_preview_image
+    from .display.icons import ICONS
+
+    async def _render_preview(call: ServiceCall) -> ServiceResponse:
+        apis = hass.data.get(DOMAIN, {})
+        entry = next((e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id in apis), None)
+        if entry is None:
+            raise HomeAssistantError("No iPIXEL display is loaded")
+        image, content_type = await render_preview_image(
+            hass, entry.data[CONF_NAME], apis[entry.entry_id], call.data["text"], call.data["corner"])
+        response = {"image": f"data:{content_type};base64,{base64.b64encode(image).decode()}"}
+        if call.data["include_icons"]:
+            response["icons"] = ICONS
+        return response
+
+    hass.services.async_register(DOMAIN, "render_preview", _render_preview,
+                                 schema=PREVIEW_SCHEMA, supports_response=SupportsResponse.ONLY)
+    await hass.http.async_register_static_paths([
+        StaticPathConfig(CARD_URL, str(Path(__file__).parent / "www" / "ipixel-wizard-card.js"), False)
+    ])
+    return True
+
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

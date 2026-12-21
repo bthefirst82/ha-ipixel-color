@@ -167,7 +167,7 @@ class iPIXELCornerText(TextEntity, RestoreEntity):
 
     _attr_mode = TextMode.TEXT
     _attr_native_min = 0
-    _attr_native_max = 32
+    _attr_native_max = 255  # long enough for a "bits:" bitmap icon
     _attr_icon = "mdi:format-text-variant"
 
     def __init__(
