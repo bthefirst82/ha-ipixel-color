@@ -3,7 +3,8 @@
 Use corner text "icon:<name>". Names follow the Home Assistant weather
 conditions, so "icon:{{ states('weather.home') }}" picks the matching icon.
 Besides the weather icons there are "grid", "solar", "printer-3d-nozzle" and
-"battery-0" ... "battery-100" (steps of 10, filled to that level).
+"battery-0" ... "battery-100" (steps of 10, filled to that level), and
+"heart", "bell", "home", "check" and "cross".
 Each icon is at most 12 px wide and 10 px high ("#" = lit LED).
 """
 from __future__ import annotations
@@ -341,5 +342,56 @@ ICONS: dict[str, list[str]] = {
         "#######",
         "#######",
         "#######",
+    ],
+    "heart": [
+        ".##...##.",
+        "####.####",
+        "#########",
+        "#########",
+        ".#######.",
+        "..#####..",
+        "...###...",
+        "....#....",
+    ],
+    "bell": [
+        "....#....",
+        "...###...",
+        "..#####..",
+        "..#####..",
+        "..#####..",
+        ".#######.",
+        ".#######.",
+        "#########",
+        ".........",
+        "...###...",
+    ],
+    "home": [
+        "....#....",
+        "...###...",
+        "..#####..",
+        ".#######.",
+        "#########",
+        ".#######.",
+        ".##...##.",
+        ".##...##.",
+        ".##...##.",
+    ],
+    "check": [
+        "........#",
+        ".......##",
+        "#.....##.",
+        "##...##..",
+        ".##.##...",
+        "..###....",
+        "...#.....",
+    ],
+    "cross": [
+        "##...##",
+        "###.###",
+        ".#####.",
+        "..###..",
+        ".#####.",
+        "###.###",
+        "##...##",
     ],
 }

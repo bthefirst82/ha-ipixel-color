@@ -19,7 +19,7 @@ from .device.text import make_text_command
 from .device.image import make_image_command
 from .device.info import build_device_info_command, parse_device_response
 from .display.preview import render_led_preview
-from .display.text_renderer import BLINK_PREFIX, render_blink_gif, render_text_to_png
+from .display.text_renderer import AUTO_SIZE_PREFIX, BLINK_PREFIX, render_blink_gif, render_text_to_png
 from .exceptions import iPIXELConnectionError
 
 _LOGGER = logging.getLogger(__name__)
@@ -332,12 +332,20 @@ class iPIXELAPI:
 
             # Render text to PNG with color gradient; "{blink}..." becomes a
             # GIF with blinking colons that the display animates by itself
-            if text.startswith(BLINK_PREFIX):
-                text = text[len(BLINK_PREFIX):]
-                png_data = render_blink_gif(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text)
+            blink = False
+            max_font_size = None
+            while text.startswith((BLINK_PREFIX, AUTO_SIZE_PREFIX)):
+                if text.startswith(BLINK_PREFIX):
+                    blink, text = True, text[len(BLINK_PREFIX):]
+                else:
+                    # Never larger than the configured size
+                    max_font_size, font_size = font_size, None
+                    text = text[len(AUTO_SIZE_PREFIX):]
+            if blink:
+                png_data = render_blink_gif(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text, max_font_size)
                 extension = ".gif"
             else:
-                png_data = render_text_to_png(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text)
+                png_data = render_text_to_png(text, width, height, antialias, font_size, font, line_spacing, text_color, bg_color, corner_text, max_font_size)
                 extension = ".png"
 
             # Generate image commands using pypixelcolor

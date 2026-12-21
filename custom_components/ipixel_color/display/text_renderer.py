@@ -18,7 +18,7 @@ MIN_FONT_SIZE = 4
 MARGIN_THRESHOLD = 64  # Pixel brightness threshold for margin detection
 
 
-def render_text_to_png(text: str, width: int, height: int, antialias: bool = True, font_size: float | None = None, font: str | None = None, line_spacing: int = 0, text_color: str = "ffffff", bg_color: str = "000000", corner_text: str | None = None) -> bytes:
+def render_text_to_png(text: str, width: int, height: int, antialias: bool = True, font_size: float | None = None, font: str | None = None, line_spacing: int = 0, text_color: str = "ffffff", bg_color: str = "000000", corner_text: str | None = None, max_font_size: float | None = None) -> bytes:
     """Render text to PNG image data with color gradient mapping.
 
     Args:
@@ -101,13 +101,21 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
         region = candidates[0]
         font_obj = get_fixed_font(font_size, font)
     else:
+        # A single line that only fits blurred may also be wrapped onto two lines
+        line_options = [lines]
+        words = text.split(" ")
+        if len(lines) == 1 and len(words) > 1:
+            line_options += [[" ".join(words[:i]), " ".join(words[i:])] for i in range(1, len(words))]
+        base = PIXEL_FONT_BASE_SIZES.get(font or "")
         best_size = 0.0
         region = candidates[0]
-        for candidate in candidates:
-            size = get_optimal_font_size(draw, lines, candidate[2], candidate[3], font, line_spacing)
-            if size > best_size:
-                best_size = size
-                region = candidate
+        for option_index, option in enumerate(line_options):
+            if option_index > 0 and base and best_size >= base:
+                break  # the text already fits sharply as given
+            for candidate in candidates:
+                size = get_optimal_font_size(draw, option, candidate[2], candidate[3], font, line_spacing, max_font_size)
+                if size > best_size:
+                    best_size, region, lines = size, candidate, option
         font_obj = get_fixed_font(best_size, font)
 
     main_top, main_height = _draw_lines(draw, lines, font_obj, region, line_spacing, fill)
@@ -175,6 +183,10 @@ def render_text_to_png(text: str, width: int, height: int, antialias: bool = Tru
 # Text starting with this marker is sent as a two-frame GIF in which every
 # ":" blinks (0.5 s on, 0.5 s off); the display plays the animation itself.
 BLINK_PREFIX = "{blink}"
+# Text starting with this marker ignores the fixed font size and uses the
+# largest size that fits (pixel fonts: sharp multiples only). Combines with
+# BLINK_PREFIX in any order.
+AUTO_SIZE_PREFIX = "{auto}"
 # Empty glyph as wide as the colon (in the bundled 3x5 font), so switching the
 # colon off does not shift the other characters
 BLINK_OFF_CHAR = "\u2008"
@@ -349,7 +361,8 @@ def get_optimal_font(draw: ImageDraw.Draw, lines: list[str],
 
 
 def get_optimal_font_size(draw: ImageDraw.Draw, lines: list[str],
-                          max_width: int, max_height: int, font_name: str | None = None, line_spacing: int = 0) -> float:
+                          max_width: int, max_height: int, font_name: str | None = None, line_spacing: int = 0,
+                          max_font_size: float | None = None) -> float:
     """Find the largest font size that fits all text within dimensions.
 
     For the bundled bitmap fonts only whole multiples of the font's native
@@ -371,7 +384,10 @@ def get_optimal_font_size(draw: ImageDraw.Draw, lines: list[str],
     base = PIXEL_FONT_BASE_SIZES.get(font_name or "")
     if base:
         # A font's pixel size is larger than its glyph height, so start well above max_height.
-        for size in range(int((2 * max_height) // base + 1) * base, 0, -base):
+        start = int((2 * max_height) // base + 1) * base
+        if max_font_size:
+            start = min(start, int(max_font_size // base) * base)
+        for size in range(start, 0, -base):
             if _text_fits(draw, lines, get_fixed_font(size, font_name), max_width, max_height, line_spacing):
                 _LOGGER.debug("Using pixel font size: %d", size)
                 return float(size)
