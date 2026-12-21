@@ -9,7 +9,14 @@
  * The preview is rendered by the integration (service ipixel_color.render_preview)
  * with the display's current font, size and colour, so it matches the board.
  * Icons: the built-in pixel icons, or any MDI icon rasterized to LEDs ("bits:").
+ *
+ * mode: tekst  -> edits the own text instead (input_text.ipixel_eigen_tekst,
+ *                 input_text.ipixel_eigen_icoon_spec, input_select.ipixel_eigen_tekst_modus)
  */
+const TEXT_ENT = "input_text.ipixel_eigen_tekst";
+const TEXT_ICON_ENT = "input_text.ipixel_eigen_icoon_spec";
+const TEXT_ICON_LEGACY = "input_select.ipixel_eigen_icoon";
+const TEXT_MODE_ENT = "input_select.ipixel_eigen_tekst_modus";
 const STATE_WORDS = {
   on: "Aan", off: "Uit", home: "Thuis", not_home: "Weg", open: "Open", closed: "Dicht",
   unavailable: "?", unknown: "?",
@@ -91,7 +98,7 @@ class IpixelWizardCard extends HTMLElement {
       ...config,
     };
     this._slot = 1;
-    this._form = null;
+    this._tekst = this._config.mode === "tekst";
   }
 
   set hass(hass) {
@@ -144,6 +151,13 @@ class IpixelWizardCard extends HTMLElement {
         <h2>${this._config.title}</h2>
         <div class="preview"><img id="img" alt=""></div>
         <div class="hint" id="hint"></div>
+        ${this._tekst ? `
+        <div class="row">
+          <label>Tekst (| = nieuwe regel)<input id="text" maxlength="100" placeholder="bijv. Welkom thuis"></label>
+        </div>
+        <div class="row">
+          <label>Tonen<select id="mode"></select></label>
+        </div>` : `
         <div class="row slots" id="slots"></div>
         <div class="row">
           <label>Entiteit<input id="entity" list="entities" placeholder="Zoek op naam of entity_id"></label>
@@ -153,23 +167,36 @@ class IpixelWizardCard extends HTMLElement {
           <label>Label vooraan<input id="label" maxlength="20" placeholder="bijv. CO2"></label>
           <label>Eenheid<input id="unit" maxlength="8" placeholder="automatisch"></label>
           <label>Decimalen<select id="dec"><option>0</option><option>1</option><option>2</option></select></label>
-        </div>
+        </div>`}
         <div class="section">Icoon links</div>
         <div class="icons" id="icons"></div>
         <div class="mdi">
           <ha-icon id="mdiShow" icon="mdi:magnify"></ha-icon>
           <input id="mdi" placeholder="Elk MDI-icoon, bijv. mdi:fan of mdi:dog">
-          <button id="entIcon" title="Icoon van de gekozen entiteit">Icoon van entiteit</button>
+          ${this._tekst ? "" : '<button id="entIcon" title="Icoon van de gekozen entiteit">Icoon van entiteit</button>'}
         </div>
         <div class="row">
           <button class="main" id="save">Op het bord zetten</button>
-          <button class="warn" id="clear">Plek wissen</button>
+          <button class="warn" id="clear">${this._tekst ? "Tekst uitzetten" : "Plek wissen"}</button>
         </div>
         <div id="hidden"><ha-icon id="probe"></ha-icon></div>
       </ha-card>`;
     const $ = (id) => root.getElementById(id);
     this.$ = $;
 
+    $("mdi").addEventListener("input", () => this._mdiTyped());
+    $("save").addEventListener("click", () => this._save());
+    $("clear").addEventListener("click", () => this._clear());
+    if (this._tekst) {
+      const sel = $("mode");
+      for (const o of this._hass.states[TEXT_MODE_ENT]?.attributes.options || ["Uit"]) {
+        const opt = document.createElement("option");
+        opt.textContent = o;
+        sel.appendChild(opt);
+      }
+      $("text").addEventListener("input", () => this._changed());
+      return;
+    }
     const list = $("entities");
     Object.values(this._hass.states)
       .sort((a, b) => (a.attributes.friendly_name || a.entity_id).localeCompare(b.attributes.friendly_name || b.entity_id))
@@ -182,20 +209,18 @@ class IpixelWizardCard extends HTMLElement {
 
     for (const id of ["entity", "label", "unit"]) $(id).addEventListener("input", () => this._changed());
     $("dec").addEventListener("change", () => this._changed());
-    $("mdi").addEventListener("input", () => this._mdiTyped());
     $("entIcon").addEventListener("click", () => {
       const st = this._hass.states[$("entity").value];
       const icon = st && st.attributes.icon;
       if (icon) { $("mdi").value = icon; this._mdiTyped(); }
       else this._hint("Deze entiteit heeft geen eigen icoon ingesteld; typ een mdi:-naam.");
     });
-    $("save").addEventListener("click", () => this._save());
-    $("clear").addEventListener("click", () => this._clear());
   }
 
   _hint(text) { this.$("hint").textContent = text || ""; }
 
   _updateSlotButtons() {
+    if (this._tekst) return;
     const box = this.$ && this.$("slots");
     if (!box) return;
     box.innerHTML = "";
@@ -216,7 +241,19 @@ class IpixelWizardCard extends HTMLElement {
     }
   }
 
+  _loadText() {
+    const t = this._hass.states[TEXT_ENT]?.state || "";
+    this.$("text").value = ["unknown", "unavailable"].includes(t) ? "" : t;
+    this.$("mode").value = this._hass.states[TEXT_MODE_ENT]?.state || "Uit";
+    const sp = this._hass.states[TEXT_ICON_ENT]?.state || "";
+    this._icon = sp.startsWith("icon:") || sp.startsWith("bits:") ? sp : iconSpec(this._hass.states[TEXT_ICON_LEGACY]?.state);
+    this.$("mdi").value = "";
+    this._markIcon();
+    this._changed();
+  }
+
   _loadSlot(n) {
+    if (this._tekst) { this._loadText(); return; }
     const raw = this._hass.states[this._ent(n)]?.state || "";
     let c = {};
     if (raw.startsWith("{")) { try { c = JSON.parse(raw); } catch (e) { c = {}; } }
@@ -298,6 +335,10 @@ class IpixelWizardCard extends HTMLElement {
 
   // Same formatting as the automation (extra_text in ipixel_paarse_klok)
   _text() {
+    if (this._tekst) {
+      const t = this.$("text").value.trim();
+      return t ? `{auto}${t.replace(/\|/g, "\n")}` : null;
+    }
     const e = this.$("entity").value.trim();
     const st = this._hass.states[e];
     if (!st) return null;
@@ -341,7 +382,7 @@ class IpixelWizardCard extends HTMLElement {
     const text = this._text();
     if (text === null) {
       this.$("img").removeAttribute("src");
-      this._hint("Kies een entiteit om de preview te zien.");
+      this._hint(this._tekst ? "Typ een tekst om de preview te zien." : "Kies een entiteit om de preview te zien.");
       return;
     }
     const seq = (this._seq = (this._seq || 0) + 1);
@@ -353,7 +394,21 @@ class IpixelWizardCard extends HTMLElement {
     }
   }
 
+  async _saveText() {
+    const t = this.$("text").value.trim();
+    if (!t) { this._hint("Typ eerst een tekst."); return; }
+    let mode = this.$("mode").value;
+    if (mode === "Uit") { mode = "Meedraaien"; this.$("mode").value = mode; }
+    await this._hass.callService("input_text", "set_value", { entity_id: TEXT_ENT, value: t });
+    await this._hass.callService("input_text", "set_value", { entity_id: TEXT_ICON_ENT, value: this._icon || "" });
+    await this._hass.callService("input_select", "select_option", { entity_id: TEXT_ICON_LEGACY, option: "Geen" });
+    await this._hass.callService("input_select", "select_option", { entity_id: TEXT_MODE_ENT, option: mode });
+    this._hint(mode === "Meedraaien" ? "Je tekst draait mee in de rotatie, na de tijd."
+                                     : `Je tekst staat op het bord (${mode.replace("Overnemen ", "")}).`);
+  }
+
   async _save() {
+    if (this._tekst) return this._saveText();
     const c = this._config_json();
     if (!this._hass.states[c.e]) { this._hint("Kies eerst een bestaande entiteit."); return; }
     let json = JSON.stringify(c);
@@ -364,6 +419,12 @@ class IpixelWizardCard extends HTMLElement {
   }
 
   async _clear() {
+    if (this._tekst) {
+      await this._hass.callService("input_select", "select_option", { entity_id: TEXT_MODE_ENT, option: "Uit" });
+      this.$("mode").value = "Uit";
+      this._hint("Je tekst staat niet meer op het bord (de tekst blijft bewaard).");
+      return;
+    }
     if (!confirm(`Plek ${this._slot} wissen?`)) return;
     await this._hass.callService("input_text", "set_value", { entity_id: this._ent(this._slot), value: "" });
     await this._hass.callService("input_boolean", "turn_off", { entity_id: `${this._config.toggle_prefix}_${this._slot}` });
