@@ -68,6 +68,21 @@ const KINDS = {
   tekst: { label: "Eigen tekst" },
   entiteit: { label: "Waarde van een entiteit" },
 };
+// Entities of the built-in screens: [JSON key, label, default]; empty field = default
+const ENTITY_FIELDS = {
+  weer: [["e", "Weer-entiteit (temperatuur + weericoon)", "weather.forecast_thuis"]],
+  p1: [["e", "Vermogen net in W (+ = afname, - = teruglevering)", "sensor.p1_meter_3c39e7252026_active_power"]],
+  zon: [["e", "Opbrengst in W", "sensor.solaredgemod_i1_ac_power"]],
+  batterij: [["e", "Laadniveau in %", "sensor.marstek_m1_battery_state_of_charge"],
+             ["e2", "Vermogen in W (< 0 = laden)", "sensor.marstek_m1_ac_power"]],
+  printer: [["e", "Printstatus (printing = tonen)", "sensor.f005_156a_print_status"],
+            ["e2", "Voortgang in %", "sensor.f005_156a_print_progress"],
+            ["e3", "Resterende tijd in seconden", "sensor.f005_156a_print_time_left"]],
+};
+function entOf(c, key) {
+  const f = (ENTITY_FIELDS[c.k] || []).find((x) => x[0] === key);
+  return c[key] || (f ? f[2] : "");
+}
 const STATE_WORDS = {
   on: "Aan", off: "Uit", home: "Thuis", not_home: "Weg", open: "Open", closed: "Dicht", unavailable: "?", unknown: "?",
 };
@@ -214,6 +229,7 @@ class IpixelScreensCard extends HTMLElement {
         <div class="row" data-kind="tijd">
           <label class="check"><input type="checkbox" id="date"> Datum rechtsboven (als het icoon op Automatisch staat)</label>
         </div>
+        <div id="entFields"></div>
         <datalist id="entities"></datalist>
         <div class="section">Icoon links</div>
         <div class="icons" id="icons"></div>
@@ -293,9 +309,9 @@ class IpixelScreensCard extends HTMLElement {
   _defaultIcon(c) {
     const st = (e) => this._hass.states[e]?.state;
     switch (c.k) {
-      case "weer": return `icon:${st("weather.forecast_thuis")}`;
+      case "weer": return `icon:${st(entOf(c, "e"))}`;
       case "batterij": {
-        const soc = parseInt(st("sensor.marstek_m1_battery_state_of_charge"), 10) || 0;
+        const soc = parseInt(st(entOf(c, "e")), 10) || 0;
         return `icon:battery-${Math.max(0, Math.min(100, Math.round(soc / 10) * 10))}`;
       }
       default: return KINDS[c.k]?.icon ? `icon:${KINDS[c.k].icon}` : "";
@@ -319,11 +335,11 @@ class IpixelScreensCard extends HTMLElement {
     const num = (e) => parseFloat(s[e]?.state);
     switch (c.k) {
       case "tijd": { const d = new Date(); return d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit", hour12: false }); }
-      case "weer": return `${Math.round(s["weather.forecast_thuis"]?.attributes.temperature ?? 0)} °C`;
-      case "p1": { const w = num("sensor.p1_meter_3c39e7252026_active_power") || 0; return `${Math.abs(Math.round(w))} W ${w > 20 ? "afname" : w < -20 ? "teruglevering" : "in balans"}`; }
-      case "zon": return `${Math.round(num("sensor.solaredgemod_i1_ac_power") || 0)} W`;
-      case "batterij": return `${Math.round(num("sensor.marstek_m1_battery_state_of_charge") || 0)} % · ${Math.abs(Math.round(num("sensor.marstek_m1_ac_power") || 0))} W`;
-      case "printer": return s["sensor.f005_156a_print_status"]?.state === "printing" ? `${s["sensor.f005_156a_print_progress"]?.state} %` : "print niet";
+      case "weer": return `${Math.round(s[entOf(c, "e")]?.attributes.temperature ?? 0)} °C`;
+      case "p1": { const w = num(entOf(c, "e")) || 0; return `${Math.abs(Math.round(w))} W ${w > 20 ? "afname" : w < -20 ? "teruglevering" : "in balans"}`; }
+      case "zon": return `${Math.round(num(entOf(c, "e")) || 0)} W`;
+      case "batterij": return `${Math.round(num(entOf(c, "e")) || 0)} % · ${Math.abs(Math.round(num(entOf(c, "e2")) || 0))} W`;
+      case "printer": return s[entOf(c, "e")]?.state === "printing" ? `${s[entOf(c, "e2")]?.state} %` : "print niet";
       case "entiteit": {
         const st = s[c.e];
         if (!st) return c.e || "geen entiteit";
@@ -425,6 +441,23 @@ class IpixelScreensCard extends HTMLElement {
     this.$("kindBox").hidden = builtin;
     this.$("kindFixed").hidden = !builtin;
     this.shadowRoot.querySelectorAll("[data-kind]").forEach((el) => { el.hidden = el.dataset.kind !== k; });
+    const box = this.$("entFields");
+    box.innerHTML = "";
+    for (const [key, label, def] of ENTITY_FIELDS[k] || []) {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML = `<label>${esc(label)}<input data-key="${key}" list="entities" placeholder="${esc(def)}"></label>`;
+      const input = row.querySelector("input");
+      input.value = (this._ed.orig.k === k && this._ed.orig[key]) || "";
+      input.addEventListener("input", () => this._changed());
+      box.appendChild(row);
+    }
+    if ((ENTITY_FIELDS[k] || []).length) {
+      const hint = document.createElement("div");
+      hint.className = "hint";
+      hint.textContent = "Leeg laten = de standaard (grijs).";
+      box.appendChild(hint);
+    }
   }
 
   _renderIconGrid() {
@@ -488,6 +521,7 @@ class IpixelScreensCard extends HTMLElement {
       c.d = parseInt($("dec").value, 10) || 0;
     }
     if (k === "tijd" && !$("date").checked) c.dt = false;
+    this.shadowRoot.querySelectorAll("#entFields input").forEach((i) => { if (i.value.trim()) c[i.dataset.key] = i.value.trim(); });
     if (this._ed.icon !== undefined) c.i = this._ed.icon;
     const mdi = $("mdi").value.trim();
     if (mdi && (this._ed.icon || "").startsWith("bits:")) c.m = mdi;
@@ -529,6 +563,8 @@ class IpixelScreensCard extends HTMLElement {
     if (this._items.some((it) => it.summary === name && it.uid !== this._ed.uid)) { this._hint("Er is al een scherm met deze naam."); return; }
     if (c.k === "tekst" && !c.t) { this._hint("Typ eerst een tekst."); return; }
     if (c.k === "entiteit" && !this._hass.states[c.e]) { this._hint("Kies eerst een bestaande entiteit."); return; }
+    const bad = ["e", "e2", "e3"].find((key) => c.k !== "entiteit" && c[key] && !this._hass.states[c[key]]);
+    if (bad) { this._hint(`Entiteit ${c[bad]} bestaat niet.`); return; }
     const list = this._config.list;
     const description = JSON.stringify(c);
     if (this._ed.uid) {
