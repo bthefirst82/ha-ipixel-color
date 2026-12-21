@@ -18,6 +18,7 @@ from .device.clock import make_clock_mode_command, make_time_command
 from .device.text import make_text_command
 from .device.image import make_image_command
 from .device.info import build_device_info_command, parse_device_response
+from .display.preview import render_led_preview
 from .display.text_renderer import BLINK_PREFIX, render_blink_gif, render_text_to_png
 from .exceptions import iPIXELConnectionError
 
@@ -45,6 +46,23 @@ class iPIXELAPI:
         self._device_response: bytes | None = None
         self._offline_since: float | None = None
         self._next_attempt = 0.0
+        # Last successfully sent image as an LED-look preview: (bytes, content type)
+        self.preview: tuple[bytes, str] | None = None
+        self._preview_listeners: list = []
+
+    def add_preview_listener(self, listener) -> callable:
+        """Call listener() after each new preview; returns an unsubscribe function."""
+        self._preview_listeners.append(listener)
+        return lambda: self._preview_listeners.remove(listener)
+
+    def _set_preview(self, image_bytes: bytes) -> None:
+        try:
+            self.preview = render_led_preview(image_bytes)
+        except Exception as err:  # noqa: BLE001 - a preview must never break an update
+            _LOGGER.debug("Could not render preview: %s", err)
+            return
+        for listener in list(self._preview_listeners):
+            listener()
 
     @property
     def is_offline(self) -> bool:
@@ -339,6 +357,7 @@ class iPIXELAPI:
                     _LOGGER.log(self.failure_level, "Display update failed after reconnect")
                     return False
 
+            self._set_preview(png_data)
             _LOGGER.info(
                 "Text rendered as image: '%s' (%dx%d, %d bytes %s, %d frames)",
                 text,
