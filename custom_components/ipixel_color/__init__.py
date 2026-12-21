@@ -27,8 +27,9 @@ PLATFORMS: list[Platform] = [Platform.SWITCH, Platform.TEXT, Platform.SENSOR, Pl
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-# Dashboard card with a live preview (add as a Lovelace resource of type module)
-CARD_URL = "/ipixel_color/ipixel-wizard-card.js"
+# Dashboard cards (add as Lovelace resource of type module), e.g.
+# /ipixel_color/ipixel-screens-card.js
+CARD_URL = "/ipixel_color"
 
 PREVIEW_SCHEMA = vol.Schema({
     vol.Required("text"): cv.string,
@@ -57,7 +58,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, "render_preview", _render_preview,
                                  schema=PREVIEW_SCHEMA, supports_response=SupportsResponse.ONLY)
     await hass.http.async_register_static_paths([
-        StaticPathConfig(CARD_URL, str(Path(__file__).parent / "www" / "ipixel-wizard-card.js"), False)
+        StaticPathConfig(CARD_URL, str(Path(__file__).parent / "www"), False)
     ])
     return True
 
