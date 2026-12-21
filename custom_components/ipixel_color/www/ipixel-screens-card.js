@@ -291,7 +291,10 @@ class IpixelScreensCard extends HTMLElement {
       { entity_id: this._config.takeover_mode, option: "Uit" }));
   }
 
-  _hint(text) { this.$("hint").textContent = text || ""; }
+  _hint(text, isError = false) {
+    this.$("hint").textContent = text || "";
+    this.$("hint").dataset.err = isError ? "1" : "";
+  }
 
   // ---------- icons ----------
   async _loadIcons() {
@@ -554,8 +557,8 @@ class IpixelScreensCard extends HTMLElement {
   async _preview() {
     if (!this._ed) return;
     const c = this._cfg();
-    if (c.k === "tekst" && !c.t) { this.$("img").removeAttribute("src"); this._hint("Typ een tekst om de preview te zien."); return; }
-    if (c.k === "entiteit" && !this._hass.states[c.e]) { this.$("img").removeAttribute("src"); this._hint("Kies een entiteit om de preview te zien."); return; }
+    if (c.k === "tekst" && !c.t) { this.$("img").removeAttribute("src"); this._hint("Typ een tekst om de preview te zien.", true); return; }
+    if (c.k === "entiteit" && !this._hass.states[c.e]) { this.$("img").removeAttribute("src"); this._hint("Kies een entiteit om de preview te zien.", true); return; }
     const seq = (this._seq = (this._seq || 0) + 1);
     try {
       const r = await this._hass.callWS({
@@ -567,9 +570,12 @@ class IpixelScreensCard extends HTMLElement {
         type: "call_service", domain: "ipixel_color", service: "render_preview",
         service_data: { text: String(content.text ?? ""), corner: String(content.corner ?? "") }, return_response: true,
       });
-      if (seq === this._seq) { this.$("img").src = p.response.image; this._hint(""); }
+      if (seq === this._seq) {
+        this.$("img").src = p.response.image;
+        if (this.$("hint").dataset.err) this._hint("");
+      }
     } catch (e) {
-      if (seq === this._seq) this._hint(`Preview mislukt: ${e.message || e}`);
+      if (seq === this._seq) this._hint(`Preview mislukt: ${e.message || e}`, true);
     }
   }
 
